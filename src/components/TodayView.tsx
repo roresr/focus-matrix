@@ -189,13 +189,13 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
               placeholder="오늘 할일을 빠르게 추가하고 Enter..."
-              className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm outline-none transition focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950"
+              className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
             />
             <div className="flex gap-2">
               <select
                 value={quickQuadrant}
                 onChange={(e) => setQuickQuadrant(e.target.value as QuadrantId)}
-                className="rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2 text-xs font-medium outline-none dark:border-zinc-700 dark:bg-zinc-950"
+                className="rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2 text-xs font-medium text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
               >
                 {QUADRANT_ORDER.map((qid) => (
                   <option key={qid} value={qid}>

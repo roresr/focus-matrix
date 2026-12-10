@@ -262,7 +262,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
           <select
             value={selectedHabitFilter}
             onChange={(e) => setSelectedHabitFilter(e.target.value)}
-            className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium outline-none dark:border-zinc-700 dark:bg-zinc-950"
+            className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
           >
             <option value="all">전체 습관 합산</option>
             {data.habits.map((h) => (

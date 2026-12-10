@@ -129,7 +129,7 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                   value={quickInputs[qid]}
                   onChange={(e) => setQuickInputs((prev) => ({ ...prev, [qid]: e.target.value }))}
                   placeholder="+ 할일 추가 후 Enter"
-                  className="w-full rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-1.5 text-xs outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-800 dark:bg-zinc-950/60 dark:focus:border-indigo-400"
+                  className="w-full rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-1.5 text-xs text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
                 />
               </form>
 

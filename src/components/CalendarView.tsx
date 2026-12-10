@@ -697,12 +697,12 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                   value={panelTitle}
                   onChange={(e) => setPanelTitle(e.target.value)}
                   placeholder="이 날짜에 할일 추가..."
-                  className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950"
+                  className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
                 />
                 <select
                   value={panelQuadrant}
                   onChange={(e) => setPanelQuadrant(e.target.value as QuadrantId)}
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold outline-none dark:border-zinc-700 dark:bg-zinc-950"
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
                 >
                   {QUADRANT_ORDER.map((qid) => (
                     <option key={qid} value={qid}>

@@ -100,7 +100,7 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="예: 영어 아티클 1편 읽기"
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none transition focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950"
+              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
             />
           </div>
 
