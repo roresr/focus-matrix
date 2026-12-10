@@ -84,24 +84,14 @@ export function loadGisScript(): Promise<void> {
   return gisLoadPromise;
 }
 
-export async function requestDriveAccessToken(
+function openTokenPopup(
+  oauth2: GoogleAccountsOAuth2,
   clientId: string,
-  prompt: '' | 'consent' | 'select_account' = 'select_account',
+  prompt: '' | 'consent' | 'select_account',
 ): Promise<string> {
-  const trimmed = clientId.trim();
-  if (!trimmed) {
-    throw new Error('Google OAuth Client ID를 먼저 입력해 주세요.');
-  }
-
-  await loadGisScript();
-  const oauth2 = window.google?.accounts?.oauth2;
-  if (!oauth2) {
-    throw new Error('Google OAuth 라이브러리를 찾을 수 없습니다.');
-  }
-
   return new Promise<string>((resolve, reject) => {
     const client = oauth2.initTokenClient({
-      client_id: trimmed,
+      client_id: clientId,
       scope: DRIVE_SCOPE,
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
@@ -111,10 +101,45 @@ export async function requestDriveAccessToken(
         resolve(resp.access_token);
       },
       error_callback: (err) => {
+        if (
+          err?.type === 'popup_failed_to_open' ||
+          err?.message?.toLowerCase().includes('popup')
+        ) {
+          reject(
+            new Error(
+              '팝업 창을 열지 못했습니다. 브라우저(또는 사파리) 설정에서 팝업 차단을 해제한 뒤 다시 눌러주세요.',
+            ),
+          );
+          return;
+        }
         reject(new Error(err?.message || 'Google 로그인 팝업이 닫혔거나 차단되었습니다.'));
       },
     });
     client.requestAccessToken({ prompt });
+  });
+}
+
+export function requestDriveAccessToken(
+  clientId: string,
+  prompt: '' | 'consent' | 'select_account' = 'select_account',
+): Promise<string> {
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    return Promise.reject(new Error('Google OAuth Client ID를 먼저 입력해 주세요.'));
+  }
+
+  // Call synchronously inside the user click gesture whenever GIS is already loaded
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (oauth2) {
+    return openTokenPopup(oauth2, trimmed, prompt);
+  }
+
+  return loadGisScript().then(() => {
+    const loadedOAuth2 = window.google?.accounts?.oauth2;
+    if (!loadedOAuth2) {
+      throw new Error('Google OAuth 라이브러리를 찾을 수 없습니다.');
+    }
+    return openTokenPopup(loadedOAuth2, trimmed, prompt);
   });
 }
 

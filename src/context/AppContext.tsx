@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   DriveAuthExpiredError,
   downloadBackupFromDrive,
+  loadGisScript,
   requestDriveAccessToken,
   revokeDriveToken,
   uploadBackupToDrive,
@@ -121,6 +122,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
   }, [data.settings.theme]);
 
+  useEffect(() => {
+    loadGisScript().catch(() => {});
+  }, []);
+
   const setGoogleClientId = useCallback((clientId: string) => {
     const trimmed = clientId.trim();
     setGoogleClientIdState(trimmed);
@@ -168,7 +173,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDriveError(null);
     setDriveStatus('connecting');
     try {
-      const token = await requestDriveAccessToken(googleClientId, 'select_account');
+      const tokenPromise = requestDriveAccessToken(googleClientId, 'select_account');
+      const token = await tokenPromise;
       driveTokenRef.current = token;
       setDriveStatus('syncing');
 
