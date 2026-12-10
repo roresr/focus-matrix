@@ -4,9 +4,10 @@ import { useApp } from '../context/AppContext';
 import { HabitItem, WEEKDAY_LABELS } from '../types';
 import {
   addDays,
-  calculateStreak,
   getDailyHabitSummary,
   getHabitRate,
+  getHabitStreak,
+  getHabitWeeklyProgress,
   getTodayKey,
   getWeekDates,
   isHabitDoneOn,
@@ -154,12 +155,9 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
 
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {data.habits.map((habit) => {
-                  const streak = calculateStreak(habit, data.habitLogs, today);
+                  const streak = getHabitStreak(habit, data.habitLogs, today);
                   const monthStats = getHabitRate(habit, data.habitLogs, 30, today);
-                  const freqLabel =
-                    habit.frequency === 'daily'
-                      ? '매일'
-                      : habit.weekdays.map((d) => WEEKDAY_LABELS[d]).join('·');
+                  const weekProgress = getHabitWeeklyProgress(habit, data.habitLogs, today);
 
                   return (
                     <div
@@ -173,7 +171,24 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                         />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{habit.title}</p>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{freqLabel}</p>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                            <span>
+                              {habit.frequency === 'daily'
+                                ? '매일'
+                                : `주 ${weekProgress.target}회`}
+                            </span>
+                            {habit.frequency === 'weekly_target' && (
+                              <span
+                                className={`rounded px-1.5 py-0.2 text-[10px] font-semibold ${
+                                  weekProgress.achieved
+                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                                }`}
+                              >
+                                이번 주 {weekProgress.completed}/{weekProgress.target}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -219,7 +234,8 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                       <div className="text-right">
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                           <Flame className="h-3.5 w-3.5" />
-                          {streak}일
+                          {streak.count}
+                          {streak.unit}
                         </span>
                         <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
                           {monthStats.rate}%

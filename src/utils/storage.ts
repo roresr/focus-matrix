@@ -62,15 +62,15 @@ export function createSeedData(): AppData {
       title: '아침 물 한 잔 & 스트레칭 10분',
       color: '#10b981',
       frequency: 'daily',
-      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      weeklyTarget: 7,
       createdAt: nowIso,
     },
     {
       id: 'habit-seed-2',
       title: '딥워크 50분 (방해금지 모드)',
       color: '#6366f1',
-      frequency: 'weekdays',
-      weekdays: [1, 2, 3, 4, 5],
+      frequency: 'weekly_target',
+      weeklyTarget: 5,
       createdAt: nowIso,
     },
     {
@@ -78,7 +78,7 @@ export function createSeedData(): AppData {
       title: '독서 20분 & 하루 회고',
       color: '#f59e0b',
       frequency: 'daily',
-      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      weeklyTarget: 7,
       createdAt: nowIso,
     },
   ];
@@ -113,12 +113,29 @@ export function createSeedData(): AppData {
   };
 }
 
+export function normalizeHabit(raw: Partial<HabitItem> & { frequency?: string }): HabitItem {
+  const isDaily = raw.frequency === 'daily';
+  const legacyCount = Array.isArray(raw.weekdays) ? raw.weekdays.length : 3;
+  const target = isDaily
+    ? 7
+    : Math.min(6, Math.max(1, typeof raw.weeklyTarget === 'number' ? raw.weeklyTarget : legacyCount));
+
+  return {
+    id: raw.id || `habit-${Date.now().toString(36)}`,
+    title: raw.title || '이름 없는 습관',
+    color: raw.color || '#10b981',
+    frequency: isDaily ? 'daily' : 'weekly_target',
+    weeklyTarget: target,
+    createdAt: raw.createdAt || new Date().toISOString(),
+  };
+}
+
 export function normalizeAppData(parsed: Partial<AppData>): AppData {
   return {
     version: 1,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
     todos: Array.isArray(parsed.todos) ? parsed.todos : [],
-    habits: Array.isArray(parsed.habits) ? parsed.habits : [],
+    habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
     settings: {
       theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light',

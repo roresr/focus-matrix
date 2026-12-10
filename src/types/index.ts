@@ -31,8 +31,9 @@ export interface HabitItem {
   id: string;
   title: string;
   color: string;
-  frequency: 'daily' | 'weekdays';
-  weekdays: number[]; // 0 = 일, 1 = 월, ... 6 = 토
+  frequency: 'daily' | 'weekly_target';
+  weeklyTarget: number; // 7 for daily, 1..6 for weekly_target
+  weekdays?: number[]; // Legacy migration field only
   createdAt: string;
 }
 

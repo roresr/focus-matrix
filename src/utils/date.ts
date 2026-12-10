@@ -73,35 +73,80 @@ export function formatShortDate(dateKey: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-export function isHabitScheduledOn(habit: HabitItem, dateKey: string): boolean {
-  if (habit.frequency === 'daily') return true;
-  const dayOfWeek = parseDateKey(dateKey).getDay();
-  return habit.weekdays.includes(dayOfWeek);
+export function isHabitScheduledOn(_habit: HabitItem, _dateKey: string): boolean {
+  return true;
 }
 
 export function isHabitDoneOn(habitId: string, dateKey: string, logs: HabitLogs): boolean {
   return Boolean(logs[dateKey]?.includes(habitId));
 }
 
+export function getHabitWeeklyTarget(habit: HabitItem): number {
+  if (habit.frequency === 'daily') return 7;
+  return Math.min(6, Math.max(1, habit.weeklyTarget || 3));
+}
+
+export function getHabitWeeklyProgress(
+  habit: HabitItem,
+  logs: HabitLogs,
+  anchorDateKey: string,
+): { completed: number; target: number; achieved: boolean } {
+  const weekDates = getWeekDates(anchorDateKey);
+  const completed = weekDates.filter((key) => isHabitDoneOn(habit.id, key, logs)).length;
+  const target = getHabitWeeklyTarget(habit);
+  return {
+    completed,
+    target,
+    achieved: completed >= target,
+  };
+}
+
 export function calculateStreak(habit: HabitItem, logs: HabitLogs, todayKey: string): number {
   let streak = 0;
   let cursor = todayKey;
 
-  if (isHabitScheduledOn(habit, cursor) && !isHabitDoneOn(habit.id, cursor, logs)) {
+  if (!isHabitDoneOn(habit.id, cursor, logs)) {
     cursor = addDays(cursor, -1);
   }
 
   for (let i = 0; i < 365; i++) {
-    if (isHabitScheduledOn(habit, cursor)) {
-      if (isHabitDoneOn(habit.id, cursor, logs)) {
-        streak += 1;
-      } else {
-        break;
-      }
+    if (isHabitDoneOn(habit.id, cursor, logs)) {
+      streak += 1;
+    } else {
+      break;
     }
     cursor = addDays(cursor, -1);
   }
   return streak;
+}
+
+export function getHabitStreak(
+  habit: HabitItem,
+  logs: HabitLogs,
+  todayKey: string,
+): { count: number; unit: '일' | '주' } {
+  if (habit.frequency === 'daily') {
+    return { count: calculateStreak(habit, logs, todayKey), unit: '일' };
+  }
+
+  let streak = 0;
+  let cursor = todayKey;
+  const currentWeek = getHabitWeeklyProgress(habit, logs, cursor);
+  if (!currentWeek.achieved) {
+    cursor = addDays(cursor, -7);
+  }
+
+  for (let w = 0; w < 52; w++) {
+    const prog = getHabitWeeklyProgress(habit, logs, cursor);
+    if (prog.achieved) {
+      streak += 1;
+    } else {
+      break;
+    }
+    cursor = addDays(cursor, -7);
+  }
+
+  return { count: streak, unit: '주' };
 }
 
 export function getHabitRate(
@@ -111,17 +156,17 @@ export function getHabitRate(
   todayKey: string,
 ): { completed: number; scheduled: number; rate: number } {
   let completed = 0;
-  let scheduled = 0;
   for (let i = 0; i < days; i++) {
     const key = addDays(todayKey, -i);
-    if (isHabitScheduledOn(habit, key)) {
-      scheduled += 1;
-      if (isHabitDoneOn(habit.id, key, logs)) {
-        completed += 1;
-      }
+    if (isHabitDoneOn(habit.id, key, logs)) {
+      completed += 1;
     }
   }
-  const rate = scheduled === 0 ? 0 : Math.round((completed / scheduled) * 100);
+  const scheduled =
+    habit.frequency === 'daily'
+      ? days
+      : Math.max(1, Math.round((days / 7) * getHabitWeeklyTarget(habit)));
+  const rate = Math.min(100, Math.round((completed / scheduled) * 100));
   return { completed, scheduled, rate };
 }
 

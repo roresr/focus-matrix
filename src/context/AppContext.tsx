@@ -38,8 +38,8 @@ interface AddTodoInput {
 interface AddHabitInput {
   title: string;
   color: string;
-  frequency: 'daily' | 'weekdays';
-  weekdays: number[];
+  frequency: 'daily' | 'weekly_target';
+  weeklyTarget: number;
 }
 
 export type DriveSyncStatus =
@@ -581,7 +581,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       title,
       color: input.color,
       frequency: input.frequency,
-      weekdays: input.frequency === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : input.weekdays,
+      weeklyTarget:
+        input.frequency === 'daily' ? 7 : Math.min(6, Math.max(1, input.weeklyTarget || 3)),
       createdAt: new Date().toISOString(),
     };
     setData((prev) => ({

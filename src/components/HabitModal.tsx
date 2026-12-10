@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { HABIT_COLORS, HabitItem, WEEKDAY_LABELS } from '../types';
+import { HABIT_COLORS, HabitItem } from '../types';
 
 interface HabitModalProps {
   open: boolean;
@@ -9,12 +9,14 @@ interface HabitModalProps {
   onClose: () => void;
 }
 
+const WEEKLY_TARGET_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
+
 export function HabitModal({ open, habit, onClose }: HabitModalProps) {
   const { addHabit, updateHabit, deleteHabit } = useApp();
   const [title, setTitle] = useState('');
   const [color, setColor] = useState<string>(HABIT_COLORS[0].hex);
-  const [frequency, setFrequency] = useState<'daily' | 'weekdays'>('daily');
-  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [frequency, setFrequency] = useState<'daily' | 'weekly_target'>('daily');
+  const [weeklyTarget, setWeeklyTarget] = useState<number>(3);
 
   useEffect(() => {
     if (!open) return;
@@ -22,12 +24,14 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
       setTitle(habit.title);
       setColor(habit.color);
       setFrequency(habit.frequency);
-      setWeekdays(habit.weekdays.length > 0 ? habit.weekdays : [1, 2, 3, 4, 5]);
+      setWeeklyTarget(
+        habit.frequency === 'daily' ? 3 : Math.min(6, Math.max(1, habit.weeklyTarget || 3)),
+      );
     } else {
       setTitle('');
       setColor(HABIT_COLORS[0].hex);
       setFrequency('daily');
-      setWeekdays([1, 2, 3, 4, 5]);
+      setWeeklyTarget(3);
     }
   }, [open, habit]);
 
@@ -42,29 +46,23 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
 
   if (!open) return null;
 
-  const toggleDay = (day: number) => {
-    setWeekdays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
-    );
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const targetDays = frequency === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : weekdays.length > 0 ? weekdays : [1];
+    const targetCount = frequency === 'daily' ? 7 : weeklyTarget;
     if (habit) {
       updateHabit(habit.id, {
         title: title.trim(),
         color,
         frequency,
-        weekdays: targetDays,
+        weeklyTarget: targetCount,
       });
     } else {
       addHabit({
         title: title.trim(),
         color,
         frequency,
-        weekdays: targetDays,
+        weeklyTarget: targetCount,
       });
     }
     onClose();
@@ -146,33 +144,33 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setFrequency('weekdays')}
+                onClick={() => setFrequency('weekly_target')}
                 className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  frequency === 'weekdays'
+                  frequency === 'weekly_target'
                     ? 'border-indigo-500 bg-indigo-50/70 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-300'
                     : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50'
                 }`}
               >
-                특정 요일 선택
+                주 몇 회 목표
               </button>
             </div>
 
-            {frequency === 'weekdays' && (
-              <div className="mt-2.5 flex justify-between gap-1.5">
-                {WEEKDAY_LABELS.map((label, idx) => {
-                  const active = weekdays.includes(idx);
+            {frequency === 'weekly_target' && (
+              <div className="mt-2.5 grid grid-cols-6 gap-1.5">
+                {WEEKLY_TARGET_OPTIONS.map((count) => {
+                  const active = weeklyTarget === count;
                   return (
                     <button
-                      key={label}
+                      key={count}
                       type="button"
-                      onClick={() => toggleDay(idx)}
-                      className={`flex h-9 flex-1 items-center justify-center rounded-lg text-xs font-semibold transition ${
+                      onClick={() => setWeeklyTarget(count)}
+                      className={`flex h-9 items-center justify-center rounded-lg text-xs font-semibold transition ${
                         active
                           ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                          : 'border border-zinc-200 text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400'
+                          : 'border border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400'
                       }`}
                     >
-                      {label}
+                      주 {count}회
                     </button>
                   );
                 })}

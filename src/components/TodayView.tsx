@@ -3,9 +3,10 @@ import { AlertCircle, Check, Clock, Flame, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem } from '../types';
 import {
-  calculateStreak,
   formatKoreanDate,
   getDailyHabitSummary,
+  getHabitStreak,
+  getHabitWeeklyProgress,
   getTodayKey,
   isHabitDoneOn,
   isHabitScheduledOn,
@@ -111,7 +112,8 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
             <ul className="space-y-2">
               {todayHabits.map((habit) => {
                 const done = isHabitDoneOn(habit.id, today, data.habitLogs);
-                const streak = calculateStreak(habit, data.habitLogs, today);
+                const streak = getHabitStreak(habit, data.habitLogs, today);
+                const weekProgress = getHabitWeeklyProgress(habit, data.habitLogs, today);
                 return (
                   <li key={habit.id}>
                     <button
@@ -145,12 +147,26 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
                           {habit.title}
                         </span>
                       </div>
-                      {streak > 0 && (
-                        <span className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                          <Flame className="h-3 w-3" />
-                          {streak}일
-                        </span>
-                      )}
+                      <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                        {habit.frequency === 'weekly_target' && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              weekProgress.achieved
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                            }`}
+                          >
+                            주 {weekProgress.completed}/{weekProgress.target}
+                          </span>
+                        )}
+                        {streak.count > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                            <Flame className="h-3 w-3" />
+                            {streak.count}
+                            {streak.unit}
+                          </span>
+                        )}
+                      </div>
                     </button>
                   </li>
                 );
