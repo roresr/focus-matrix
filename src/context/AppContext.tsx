@@ -1,10 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   DriveAuthExpiredError,
+  consumeDriveRedirectTokenFromHash,
   downloadBackupFromDrive,
   loadGisScript,
   requestDriveAccessToken,
   revokeDriveToken,
+  startDriveRedirectLogin,
   uploadBackupToDrive,
 } from '../services/googleDrive';
 import { AppData, HabitItem, QuadrantId, TodoItem } from '../types';
@@ -67,6 +69,7 @@ interface AppContextValue {
   driveLastSyncedAt: string | null;
   driveError: string | null;
   connectGoogleDrive: () => Promise<void>;
+  connectGoogleDriveRedirect: () => void;
   disconnectGoogleDrive: () => void;
   syncNowToDrive: () => Promise<void>;
   restoreFromDriveNow: () => Promise<void>;
@@ -169,12 +172,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [data.updatedAt, driveStatus, handleDriveFailure]);
 
-  const connectGoogleDrive = useCallback(async () => {
-    setDriveError(null);
-    setDriveStatus('connecting');
-    try {
-      const tokenPromise = requestDriveAccessToken(googleClientId, 'select_account');
-      const token = await tokenPromise;
+  const completeDriveConnection = useCallback(
+    async (token: string) => {
       driveTokenRef.current = token;
       setDriveStatus('syncing');
 
@@ -196,11 +195,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setDriveStatus('synced');
       setDriveLastSyncedAt(formatSyncTime());
       showToast('구글 드라이브 자동 백업이 연결되었어요.');
+    },
+    [showToast],
+  );
+
+  useEffect(() => {
+    const redirectResult = consumeDriveRedirectTokenFromHash();
+    if (!redirectResult) return;
+
+    if (redirectResult.accessToken) {
+      setDriveError(null);
+      completeDriveConnection(redirectResult.accessToken).catch((err) => {
+        driveTokenRef.current = null;
+        handleDriveFailure(err);
+      });
+    } else if (redirectResult.error) {
+      setDriveStatus('error');
+      setDriveError(redirectResult.error);
+    }
+  }, [completeDriveConnection, handleDriveFailure]);
+
+  const connectGoogleDrive = useCallback(async () => {
+    setDriveError(null);
+    setDriveStatus('connecting');
+    try {
+      const tokenPromise = requestDriveAccessToken(googleClientId, 'select_account');
+      const token = await tokenPromise;
+      await completeDriveConnection(token);
     } catch (err) {
       driveTokenRef.current = null;
       handleDriveFailure(err);
     }
-  }, [googleClientId, handleDriveFailure, showToast]);
+  }, [googleClientId, completeDriveConnection, handleDriveFailure]);
+
+  const connectGoogleDriveRedirect = useCallback(() => {
+    setDriveError(null);
+    try {
+      startDriveRedirectLogin(googleClientId);
+    } catch (err) {
+      handleDriveFailure(err);
+    }
+  }, [googleClientId, handleDriveFailure]);
 
   const disconnectGoogleDrive = useCallback(() => {
     if (driveTokenRef.current) {
@@ -489,6 +524,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         driveLastSyncedAt,
         driveError,
         connectGoogleDrive,
+        connectGoogleDriveRedirect,
         disconnectGoogleDrive,
         syncNowToDrive,
         restoreFromDriveNow,

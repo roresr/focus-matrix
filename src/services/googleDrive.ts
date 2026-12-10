@@ -4,6 +4,7 @@ import { parseImportedData } from '../utils/storage';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const BACKUP_FILENAME = 'focus-matrix-backup.json';
+const OAUTH_REDIRECT_STATE = 'focus_matrix_gdrive';
 
 interface TokenResponse {
   access_token?: string;
@@ -149,6 +150,47 @@ export function revokeDriveToken(accessToken: string): void {
   } catch {
     // ignore
   }
+}
+
+export function startDriveRedirectLogin(clientId: string): void {
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    throw new Error('Google OAuth Client ID를 먼저 입력해 주세요.');
+  }
+
+  const params = new URLSearchParams({
+    client_id: trimmed,
+    redirect_uri: window.location.origin,
+    response_type: 'token',
+    scope: DRIVE_SCOPE,
+    include_granted_scopes: 'true',
+    prompt: 'select_account',
+    state: OAUTH_REDIRECT_STATE,
+  });
+
+  window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+}
+
+export function consumeDriveRedirectTokenFromHash(): {
+  accessToken?: string;
+  error?: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash;
+  if (!hash || hash.length < 2) return null;
+
+  const params = new URLSearchParams(hash.slice(1));
+  if (params.get('state') !== OAUTH_REDIRECT_STATE) return null;
+
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+
+  const accessToken = params.get('access_token');
+  if (accessToken) {
+    return { accessToken };
+  }
+
+  const error = params.get('error_description') || params.get('error') || 'Google 로그인에 실패했습니다.';
+  return { error };
 }
 
 interface DriveFileMeta {
