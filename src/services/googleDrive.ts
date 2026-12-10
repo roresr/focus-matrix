@@ -194,6 +194,95 @@ export function consumeDriveRedirectTokenFromHash(): {
   return { error };
 }
 
+export interface ServerTokenResult {
+  connected: boolean;
+  accessToken?: string;
+  expiresIn?: number;
+  expired?: boolean;
+  missingEnv?: boolean;
+  serverUnavailable?: boolean;
+}
+
+export function startServerGoogleLogin(): void {
+  window.location.assign('/api/auth/login');
+}
+
+export async function fetchServerGoogleToken(): Promise<ServerTokenResult> {
+  try {
+    const res = await fetch('/api/auth/token', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { connected: false, serverUnavailable: true };
+    }
+    const json = (await res.json()) as {
+      connected?: boolean;
+      access_token?: string;
+      expires_in?: number;
+      expired?: boolean;
+      missingEnv?: boolean;
+    };
+    return {
+      connected: Boolean(json.connected && json.access_token),
+      accessToken: json.access_token,
+      expiresIn: json.expires_in,
+      expired: json.expired,
+      missingEnv: json.missingEnv,
+    };
+  } catch {
+    return { connected: false, serverUnavailable: true };
+  }
+}
+
+export async function logoutServerGoogle(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    // ignore
+  }
+}
+
+const SERVER_AUTH_ERROR_MAP: Record<string, string> = {
+  missing_server_env:
+    'Vercel 환경변수에 GOOGLE_CLIENT_SECRET과 VITE_GOOGLE_CLIENT_ID를 먼저 등록해 주세요.',
+  invalid_state: '로그인 보안 검증에 실패했습니다. 다시 시도해 주세요.',
+  no_refresh_token:
+    'Google에서 영구 로그인 토큰을 받지 못했습니다. Google 계정 권한에서 앱을 제거한 뒤 다시 연결해 주세요.',
+  token_exchange_failed: 'Google 인증 토큰 발급에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  access_denied: 'Google 로그인 권한 동의가 취소되었습니다.',
+};
+
+export function consumeServerAuthQueryParams(): {
+  justConnected?: boolean;
+  error?: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const connected = params.get('google_connected');
+  const authError = params.get('auth_error');
+  if (!connected && !authError) return null;
+
+  params.delete('google_connected');
+  params.delete('auth_error');
+  const nextQuery = params.toString();
+  const nextUrl =
+    window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+  window.history.replaceState(null, '', nextUrl);
+
+  if (authError) {
+    return {
+      error: SERVER_AUTH_ERROR_MAP[authError] || `Google 로그인 오류: ${authError}`,
+    };
+  }
+  return { justConnected: true };
+}
+
 interface DriveFileMeta {
   id: string;
   name: string;

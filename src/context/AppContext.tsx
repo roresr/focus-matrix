@@ -8,11 +8,15 @@ import {
 import {
   DriveAuthExpiredError,
   consumeDriveRedirectTokenFromHash,
+  consumeServerAuthQueryParams,
   downloadBackupFromDrive,
+  fetchServerGoogleToken,
   loadGisScript,
+  logoutServerGoogle,
   requestDriveAccessToken,
   revokeDriveToken,
   startDriveRedirectLogin,
+  startServerGoogleLogin,
   uploadBackupToDrive,
 } from '../services/googleDrive';
 import { AppData, GoogleCalendarEvent, HabitItem, QuadrantId, TodoItem } from '../types';
@@ -76,6 +80,7 @@ interface AppContextValue {
   driveError: string | null;
   connectGoogleDrive: () => Promise<void>;
   connectGoogleDriveRedirect: () => void;
+  connectGooglePermanent: () => void;
   disconnectGoogleDrive: () => void;
   syncNowToDrive: () => Promise<void>;
   restoreFromDriveNow: () => Promise<void>;
@@ -115,6 +120,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const driveTokenRef = useRef<string | null>(null);
   const driveFileIdRef = useRef<string | null>(null);
+  const usingServerAuthRef = useRef<boolean>(false);
+  const tokenRefreshTimerRef = useRef<number | null>(null);
   const skipNextAutoUploadRef = useRef<boolean>(false);
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
@@ -152,16 +159,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveGoogleClientId(trimmed);
   }, []);
 
-  const handleDriveFailure = useCallback((err: unknown) => {
-    if (err instanceof DriveAuthExpiredError) {
-      driveTokenRef.current = null;
-      setDriveStatus('expired');
-      setDriveError(err.message);
-    } else {
+  const scheduleSilentServerRefresh = useCallback((expiresInSeconds = 3600) => {
+    if (tokenRefreshTimerRef.current !== null) {
+      window.clearTimeout(tokenRefreshTimerRef.current);
+    }
+    const refreshDelayMs = Math.max(60_000, (expiresInSeconds - 180) * 1000);
+    tokenRefreshTimerRef.current = window.setTimeout(async () => {
+      if (!usingServerAuthRef.current) return;
+      const res = await fetchServerGoogleToken();
+      if (res.connected && res.accessToken) {
+        driveTokenRef.current = res.accessToken;
+        scheduleSilentServerRefresh(res.expiresIn);
+      } else if (res.expired) {
+        usingServerAuthRef.current = false;
+        driveTokenRef.current = null;
+        setDriveStatus('expired');
+        setDriveError('Google 영구 연결이 만료되었습니다. 다시 연결해 주세요.');
+      }
+    }, refreshDelayMs);
+  }, []);
+
+  const handleDriveFailure = useCallback(
+    async (err: unknown): Promise<boolean> => {
+      if (err instanceof DriveAuthExpiredError) {
+        if (usingServerAuthRef.current) {
+          const refreshed = await fetchServerGoogleToken();
+          if (refreshed.connected && refreshed.accessToken) {
+            driveTokenRef.current = refreshed.accessToken;
+            scheduleSilentServerRefresh(refreshed.expiresIn);
+            return true;
+          }
+          usingServerAuthRef.current = false;
+        }
+        driveTokenRef.current = null;
+        setDriveStatus('expired');
+        setDriveError(err.message);
+        return false;
+      }
       setDriveStatus('error');
       setDriveError(err instanceof Error ? err.message : 'Google Drive 동기화 오류가 발생했습니다.');
-    }
-  }, []);
+      return false;
+    },
+    [scheduleSilentServerRefresh],
+  );
 
   // Debounced auto-backup to Google Drive whenever data.updatedAt changes while connected
   useEffect(() => {
@@ -299,7 +339,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const completeDriveConnection = useCallback(
-    async (token: string) => {
+    async (token: string, options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
       driveTokenRef.current = token;
       setDriveStatus('syncing');
       setCalendarSyncError(null);
@@ -320,17 +361,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           driveFileIdRef.current = uploaded.fileId;
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
-          showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
+          if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
         }
       } else {
         const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
         driveFileIdRef.current = uploaded.fileId;
         setDriveStatus('synced');
         setDriveLastSyncedAt(formatSyncTime());
-        showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
+        if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
       }
 
-      // Push dated unlinked todos to Google Calendar (silently skip if Calendar API isn't enabled yet)
       const unlinkedDated = latestData.todos.filter((t) => t.dueDate && !t.googleEventId && !t.completed);
       for (const todo of unlinkedDated) {
         await syncTodoToGoogle(todo);
@@ -346,21 +386,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshGoogleCalendar, showToast, syncTodoToGoogle],
   );
 
+  // Restore session on mount: server cookie refresh token (permanent) OR hash token (redirect fallback)
   useEffect(() => {
-    const redirectResult = consumeDriveRedirectTokenFromHash();
-    if (!redirectResult) return;
-
-    if (redirectResult.accessToken) {
-      setDriveError(null);
-      completeDriveConnection(redirectResult.accessToken).catch((err) => {
-        driveTokenRef.current = null;
-        handleDriveFailure(err);
-      });
-    } else if (redirectResult.error) {
+    const serverQuery = consumeServerAuthQueryParams();
+    if (serverQuery?.error) {
       setDriveStatus('error');
-      setDriveError(redirectResult.error);
+      setDriveError(serverQuery.error);
+      return;
     }
-  }, [completeDriveConnection, handleDriveFailure]);
+
+    const redirectResult = consumeDriveRedirectTokenFromHash();
+    if (redirectResult) {
+      if (redirectResult.accessToken) {
+        setDriveError(null);
+        completeDriveConnection(redirectResult.accessToken).catch((err) => {
+          driveTokenRef.current = null;
+          void handleDriveFailure(err);
+        });
+      } else if (redirectResult.error) {
+        setDriveStatus('error');
+        setDriveError(redirectResult.error);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const serverRes = await fetchServerGoogleToken();
+      if (cancelled) return;
+      if (serverRes.connected && serverRes.accessToken) {
+        usingServerAuthRef.current = true;
+        scheduleSilentServerRefresh(serverRes.expiresIn);
+        try {
+          await completeDriveConnection(serverRes.accessToken, {
+            silent: !serverQuery?.justConnected,
+          });
+        } catch (err) {
+          if (!cancelled) void handleDriveFailure(err);
+        }
+      } else if (serverRes.expired) {
+        setDriveStatus('expired');
+        setDriveError('Google 세션이 만료되었습니다. 다시 연결해 주세요.');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (tokenRefreshTimerRef.current !== null) {
+        window.clearTimeout(tokenRefreshTimerRef.current);
+      }
+    };
+  }, [completeDriveConnection, handleDriveFailure, scheduleSilentServerRefresh]);
 
   const connectGoogleDrive = useCallback(async () => {
     setDriveError(null);
@@ -368,10 +444,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const tokenPromise = requestDriveAccessToken(googleClientId, 'select_account');
       const token = await tokenPromise;
+      usingServerAuthRef.current = false;
       await completeDriveConnection(token);
     } catch (err) {
       driveTokenRef.current = null;
-      handleDriveFailure(err);
+      void handleDriveFailure(err);
     }
   }, [googleClientId, completeDriveConnection, handleDriveFailure]);
 
@@ -380,13 +457,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       startDriveRedirectLogin(googleClientId);
     } catch (err) {
-      handleDriveFailure(err);
+      void handleDriveFailure(err);
     }
   }, [googleClientId, handleDriveFailure]);
 
+  const connectGooglePermanent = useCallback(() => {
+    setDriveError(null);
+    startServerGoogleLogin();
+  }, []);
+
   const disconnectGoogleDrive = useCallback(() => {
+    if (tokenRefreshTimerRef.current !== null) {
+      window.clearTimeout(tokenRefreshTimerRef.current);
+      tokenRefreshTimerRef.current = null;
+    }
     if (driveTokenRef.current) {
       revokeDriveToken(driveTokenRef.current);
+    }
+    if (usingServerAuthRef.current) {
+      void logoutServerGoogle();
+      usingServerAuthRef.current = false;
     }
     driveTokenRef.current = null;
     driveFileIdRef.current = null;
@@ -705,6 +795,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         driveError,
         connectGoogleDrive,
         connectGoogleDriveRedirect,
+        connectGooglePermanent,
         disconnectGoogleDrive,
         syncNowToDrive,
         restoreFromDriveNow,

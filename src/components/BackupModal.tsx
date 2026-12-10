@@ -28,6 +28,7 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     driveError,
     connectGoogleDrive,
     connectGoogleDriveRedirect,
+    connectGooglePermanent,
     disconnectGoogleDrive,
     syncNowToDrive,
     restoreFromDriveNow,
@@ -182,9 +183,13 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
               <li>OAuth 동의 화면 설정 및 테스트 사용자에 본인 Gmail 추가</li>
               <li>사용자 인증 정보 → <strong>OAuth 클라이언트 ID (웹 애플리케이션)</strong> 생성</li>
               <li>
-                승인된 자바스크립트 원본 및 승인된 리디렉션 URI에 현재 주소(예: <code className="font-mono">{window.location.origin}</code>) 추가
+                승인된 자바스크립트 원본에 <code className="font-mono">{window.location.origin}</code>,
+                승인된 리디렉션 URI에 <code className="font-mono">{window.location.origin}/api/auth/callback</code> 추가
               </li>
-              <li>발급된 Client ID를 위 입력칸 또는 Vercel 환경변수 <code className="font-mono">VITE_GOOGLE_CLIENT_ID</code>에 입력</li>
+              <li>
+                Vercel 환경변수에 <code className="font-mono">VITE_GOOGLE_CLIENT_ID</code>와{' '}
+                <code className="font-mono">GOOGLE_CLIENT_SECRET</code> 등록 후 재배포
+              </li>
             </ol>
           )}
 
@@ -199,24 +204,32 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
               <button
                 type="button"
                 disabled={driveStatus === 'connecting'}
-                onClick={handleConnectDrive}
+                onClick={connectGooglePermanent}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
               >
                 <Cloud className="h-4 w-4" />
                 {driveStatus === 'expired'
-                  ? 'Google 다시 연결하기 (팝업)'
-                  : driveStatus === 'connecting'
-                    ? 'Google 연결 중...'
-                    : 'Google Drive 연결 (팝업)'}
+                  ? 'Google 영구 자동 연동 다시 연결'
+                  : 'Google 영구 자동 연동 (추천 · PC/모바일)'}
               </button>
-              <button
-                type="button"
-                disabled={driveStatus === 'connecting'}
-                onClick={handleConnectDriveRedirect}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900/60 dark:bg-zinc-900 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
-              >
-                현재 창에서 연결 (Safari · 팝업 차단 시 추천)
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={driveStatus === 'connecting'}
+                  onClick={handleConnectDriveRedirect}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                >
+                  임시 연결 (현재 창)
+                </button>
+                <button
+                  type="button"
+                  disabled={driveStatus === 'connecting'}
+                  onClick={handleConnectDrive}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                >
+                  임시 연결 (팝업)
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-2">
