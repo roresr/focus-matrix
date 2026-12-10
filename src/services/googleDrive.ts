@@ -2,7 +2,8 @@ import { AppData } from '../types';
 import { parseImportedData } from '../utils/storage';
 
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+export const GOOGLE_SCOPES =
+  'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
 const BACKUP_FILENAME = 'focus-matrix-backup.json';
 const OAUTH_REDIRECT_STATE = 'focus_matrix_gdrive';
 
@@ -93,7 +94,7 @@ function openTokenPopup(
   return new Promise<string>((resolve, reject) => {
     const client = oauth2.initTokenClient({
       client_id: clientId,
-      scope: DRIVE_SCOPE,
+      scope: GOOGLE_SCOPES,
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(new Error(resp.error_description || resp.error || 'Google 로그인에 실패했습니다.'));
@@ -162,7 +163,7 @@ export function startDriveRedirectLogin(clientId: string): void {
     client_id: trimmed,
     redirect_uri: window.location.origin,
     response_type: 'token',
-    scope: DRIVE_SCOPE,
+    scope: GOOGLE_SCOPES,
     include_granted_scopes: 'true',
     prompt: 'select_account',
     state: OAUTH_REDIRECT_STATE,

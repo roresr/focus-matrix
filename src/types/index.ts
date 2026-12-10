@@ -9,9 +9,22 @@ export interface TodoItem {
   quadrant: QuadrantId;
   dueDate?: string; // YYYY-MM-DD
   dueTime?: string; // HH:mm
+  googleEventId?: string; // Linked Google Calendar event ID
   completed: boolean;
   completedAt?: string;
   createdAt: string;
+}
+
+export interface GoogleCalendarEvent {
+  id: string;
+  title: string;
+  dateKey: string;
+  time?: string;
+  allDay: boolean;
+  htmlLink?: string;
+  description?: string;
+  rawStart?: string;
+  rawEnd?: string;
 }
 
 export interface HabitItem {

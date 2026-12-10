@@ -139,14 +139,14 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Cloud className="h-4 w-4 text-indigo-500" />
-              <h4 className="text-xs font-bold">Google Drive 자동 백업 · 복원</h4>
+              <h4 className="text-xs font-bold">Google Drive 백업 · 캘린더 양방향 연동</h4>
             </div>
             {statusBadge()}
           </div>
 
           <p className="mb-3 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-            앱 전용 숨김 공간(<code className="rounded bg-zinc-200/70 px-1 dark:bg-zinc-800">appDataFolder</code>)에
-            수정 사항을 2초 뒤 자동 백업하고, 다른 기기에서 연결하면 더 최신 데이터를 자동으로 복원합니다.
+            앱 전용 공간(<code className="rounded bg-zinc-200/70 px-1 dark:bg-zinc-800">appDataFolder</code>)에
+            데이터를 자동 백업하고, <strong>Google 캘린더</strong> 일정 조회 및 할일·블럭 이동을 양방향으로 동기화합니다.
           </p>
 
           <div className="mb-3">
@@ -176,7 +176,9 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
 
           {showGuide && (
             <ol className="mb-3 list-decimal space-y-1 rounded-xl border border-indigo-200/70 bg-indigo-50/60 p-3 pl-6 text-[11px] leading-relaxed text-zinc-700 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-zinc-300">
-              <li>Google Cloud Console에서 프로젝트 생성 후 <strong>Google Drive API</strong> 사용 설정</li>
+              <li>
+                Google Cloud Console에서 <strong>Google Drive API</strong> 및 <strong>Google Calendar API</strong> 사용 설정
+              </li>
               <li>OAuth 동의 화면 설정 및 테스트 사용자에 본인 Gmail 추가</li>
               <li>사용자 인증 정보 → <strong>OAuth 클라이언트 ID (웹 애플리케이션)</strong> 생성</li>
               <li>

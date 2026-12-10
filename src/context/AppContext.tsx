@@ -1,5 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  deleteGoogleCalendarEvent,
+  fetchGoogleCalendarEvents,
+  moveGoogleCalendarEvent,
+  upsertTodoToGoogleCalendar,
+} from '../services/googleCalendar';
+import {
   DriveAuthExpiredError,
   consumeDriveRedirectTokenFromHash,
   downloadBackupFromDrive,
@@ -9,7 +15,7 @@ import {
   startDriveRedirectLogin,
   uploadBackupToDrive,
 } from '../services/googleDrive';
-import { AppData, HabitItem, QuadrantId, TodoItem } from '../types';
+import { AppData, GoogleCalendarEvent, HabitItem, QuadrantId, TodoItem } from '../types';
 import { formatKoreanDate } from '../utils/date';
 import {
   createSeedData,
@@ -73,6 +79,12 @@ interface AppContextValue {
   disconnectGoogleDrive: () => void;
   syncNowToDrive: () => Promise<void>;
   restoreFromDriveNow: () => Promise<void>;
+  isGoogleConnected: boolean;
+  googleEvents: GoogleCalendarEvent[];
+  calendarSyncLoading: boolean;
+  calendarSyncError: string | null;
+  refreshGoogleCalendar: (startDateKey: string, endDateKey: string) => Promise<void>;
+  moveGoogleEventToDate: (event: GoogleCalendarEvent, targetDateKey: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -106,6 +118,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const skipNextAutoUploadRef = useRef<boolean>(false);
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
+
+  const [googleEvents, setGoogleEvents] = useState<GoogleCalendarEvent[]>([]);
+  const [calendarSyncLoading, setCalendarSyncLoading] = useState(false);
+  const [calendarSyncError, setCalendarSyncError] = useState<string | null>(null);
+  const lastCalendarRangeRef = useRef<{ start: string; end: string } | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -172,31 +189,161 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [data.updatedAt, driveStatus, handleDriveFailure]);
 
+  const refreshGoogleCalendar = useCallback(
+    async (startDateKey: string, endDateKey: string) => {
+      lastCalendarRangeRef.current = { start: startDateKey, end: endDateKey };
+      const token = driveTokenRef.current;
+      if (!token) {
+        setGoogleEvents([]);
+        return;
+      }
+      setCalendarSyncLoading(true);
+      setCalendarSyncError(null);
+      try {
+        const events = await fetchGoogleCalendarEvents(token, startDateKey, endDateKey);
+        setGoogleEvents(events);
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          driveTokenRef.current = null;
+          setDriveStatus('expired');
+          setDriveError(err.message);
+        } else {
+          setCalendarSyncError(
+            err instanceof Error ? err.message : 'Google 캘린더 일정을 불러오지 못했습니다.',
+          );
+        }
+      } finally {
+        setCalendarSyncLoading(false);
+      }
+    },
+    [],
+  );
+
+  const syncTodoToGoogle = useCallback(async (todo: TodoItem) => {
+    const token = driveTokenRef.current;
+    if (!token) return;
+    try {
+      if (todo.dueDate) {
+        const eventId = await upsertTodoToGoogleCalendar(token, todo);
+        if (eventId && eventId !== todo.googleEventId) {
+          setData((prev) => ({
+            ...prev,
+            updatedAt: Date.now(),
+            todos: prev.todos.map((t) => (t.id === todo.id ? { ...t, googleEventId: eventId } : t)),
+          }));
+        }
+      } else if (todo.googleEventId) {
+        await deleteGoogleCalendarEvent(token, todo.googleEventId);
+        setData((prev) => ({
+          ...prev,
+          updatedAt: Date.now(),
+          todos: prev.todos.map((t) =>
+            t.id === todo.id ? { ...t, googleEventId: undefined } : t,
+          ),
+        }));
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        driveTokenRef.current = null;
+        setDriveStatus('expired');
+        setDriveError(err.message);
+      } else {
+        setCalendarSyncError(
+          err instanceof Error ? err.message : 'Google 캘린더에 할일을 반영하지 못했습니다.',
+        );
+      }
+    }
+  }, []);
+
+  const moveGoogleEventToDate = useCallback(
+    async (event: GoogleCalendarEvent, targetDateKey: string) => {
+      if (event.dateKey === targetDateKey) return;
+      const token = driveTokenRef.current;
+      if (!token) {
+        showToast('Google 캘린더에 먼저 연결해 주세요.');
+        return;
+      }
+
+      // Optimistically update local list
+      setGoogleEvents((prev) =>
+        prev.map((ev) => (ev.id === event.id ? { ...ev, dateKey: targetDateKey } : ev)),
+      );
+
+      try {
+        await moveGoogleCalendarEvent(token, event, targetDateKey);
+        showToast(
+          `구글 일정을 ${formatKoreanDate(targetDateKey, { includeWeekday: true })}로 옮겼어요.`,
+        );
+        if (lastCalendarRangeRef.current) {
+          void refreshGoogleCalendar(
+            lastCalendarRangeRef.current.start,
+            lastCalendarRangeRef.current.end,
+          );
+        }
+      } catch (err) {
+        setGoogleEvents((prev) =>
+          prev.map((ev) => (ev.id === event.id ? { ...ev, dateKey: event.dateKey } : ev)),
+        );
+        if (err instanceof DriveAuthExpiredError) {
+          driveTokenRef.current = null;
+          setDriveStatus('expired');
+          setDriveError(err.message);
+        } else {
+          setCalendarSyncError(
+            err instanceof Error ? err.message : 'Google 캘린더 일정 이동에 실패했습니다.',
+          );
+        }
+      }
+    },
+    [refreshGoogleCalendar, showToast],
+  );
+
   const completeDriveConnection = useCallback(
     async (token: string) => {
       driveTokenRef.current = token;
       setDriveStatus('syncing');
+      setCalendarSyncError(null);
 
+      let latestData = dataRef.current;
       const remote = await downloadBackupFromDrive(token);
       if (remote) {
         driveFileIdRef.current = remote.fileId;
-        if (remote.data.updatedAt > dataRef.current.updatedAt) {
+        if (remote.data.updatedAt > latestData.updatedAt) {
           skipNextAutoUploadRef.current = true;
+          latestData = remote.data;
           setData(remote.data);
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
-          showToast('구글 드라이브의 최신 백업을 자동 복원했어요.');
-          return;
+          showToast('구글 드라이브 백업 복원 및 캘린더 연동이 완료됐어요.');
+        } else {
+          const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
+          driveFileIdRef.current = uploaded.fileId;
+          setDriveStatus('synced');
+          setDriveLastSyncedAt(formatSyncTime());
+          showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
         }
+      } else {
+        const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
+        driveFileIdRef.current = uploaded.fileId;
+        setDriveStatus('synced');
+        setDriveLastSyncedAt(formatSyncTime());
+        showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
       }
 
-      const uploaded = await uploadBackupToDrive(token, dataRef.current, driveFileIdRef.current);
-      driveFileIdRef.current = uploaded.fileId;
-      setDriveStatus('synced');
-      setDriveLastSyncedAt(formatSyncTime());
-      showToast('구글 드라이브 자동 백업이 연결되었어요.');
+      // Push dated unlinked todos to Google Calendar (silently skip if Calendar API isn't enabled yet)
+      const unlinkedDated = latestData.todos.filter((t) => t.dueDate && !t.googleEventId && !t.completed);
+      for (const todo of unlinkedDated) {
+        await syncTodoToGoogle(todo);
+      }
+
+      if (lastCalendarRangeRef.current) {
+        await refreshGoogleCalendar(
+          lastCalendarRangeRef.current.start,
+          lastCalendarRangeRef.current.end,
+        );
+      }
     },
-    [showToast],
+    [refreshGoogleCalendar, showToast, syncTodoToGoogle],
   );
 
   useEffect(() => {
@@ -245,7 +392,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     driveFileIdRef.current = null;
     setDriveStatus('disconnected');
     setDriveError(null);
-    showToast('구글 드라이브 연결을 해제했어요.');
+    setGoogleEvents([]);
+    setCalendarSyncError(null);
+    showToast('구글 연결을 해제했어요.');
   }, [showToast]);
 
   const syncNowToDrive = useCallback(async () => {
@@ -293,105 +442,135 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [connectGoogleDrive, handleDriveFailure, showToast]);
 
-  const addTodo = useCallback((input: AddTodoInput) => {
-    const title = input.title.trim();
-    if (!title) return;
-    const item: TodoItem = {
-      id: makeId('todo'),
-      title,
-      memo: input.memo?.trim() || undefined,
-      quadrant: input.quadrant,
-      dueDate: input.dueDate || undefined,
-      dueTime: input.dueTime || undefined,
-      completed: false,
-      createdAt: new Date().toISOString(),
-    };
-    setData((prev) => ({
-      ...prev,
-      updatedAt: Date.now(),
-      todos: [item, ...prev.todos],
-    }));
-  }, []);
+  const addTodo = useCallback(
+    (input: AddTodoInput) => {
+      const title = input.title.trim();
+      if (!title) return;
+      const item: TodoItem = {
+        id: makeId('todo'),
+        title,
+        memo: input.memo?.trim() || undefined,
+        quadrant: input.quadrant,
+        dueDate: input.dueDate || undefined,
+        dueTime: input.dueTime || undefined,
+        completed: false,
+        createdAt: new Date().toISOString(),
+      };
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: [item, ...prev.todos],
+      }));
+      if (item.dueDate) {
+        void syncTodoToGoogle(item);
+      }
+    },
+    [syncTodoToGoogle],
+  );
 
-  const updateTodo = useCallback((id: string, patch: Partial<Omit<TodoItem, 'id' | 'createdAt'>>) => {
-    setData((prev) => ({
-      ...prev,
-      updatedAt: Date.now(),
-      todos: prev.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    }));
-  }, []);
+  const updateTodo = useCallback(
+    (id: string, patch: Partial<Omit<TodoItem, 'id' | 'createdAt'>>) => {
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      const updated = existing ? { ...existing, ...patch } : null;
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      }));
+      if (updated && (updated.dueDate || updated.googleEventId)) {
+        void syncTodoToGoogle(updated);
+      }
+    },
+    [syncTodoToGoogle],
+  );
 
   const deleteTodo = useCallback((id: string) => {
+    const target = dataRef.current.todos.find((t) => t.id === id);
     setData((prev) => ({
       ...prev,
       updatedAt: Date.now(),
       todos: prev.todos.filter((t) => t.id !== id),
     }));
+    if (target?.googleEventId && driveTokenRef.current) {
+      void deleteGoogleCalendarEvent(driveTokenRef.current, target.googleEventId).catch(() => {});
+    }
   }, []);
 
-  const toggleTodo = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      updatedAt: Date.now(),
-      todos: prev.todos.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              completed: !t.completed,
-              completedAt: !t.completed ? new Date().toISOString() : undefined,
-            }
-          : t,
-      ),
-    }));
-  }, []);
+  const toggleTodo = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      const updated = existing
+        ? {
+            ...existing,
+            completed: !existing.completed,
+            completedAt: !existing.completed ? new Date().toISOString() : undefined,
+          }
+        : null;
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                completed: !t.completed,
+                completedAt: !t.completed ? new Date().toISOString() : undefined,
+              }
+            : t,
+        ),
+      }));
+      if (updated?.googleEventId && updated.dueDate) {
+        void syncTodoToGoogle(updated);
+      }
+    },
+    [syncTodoToGoogle],
+  );
 
   const moveTodoQuadrant = useCallback(
     (id: string, quadrant: QuadrantId) => {
-      let moved = false;
-      setData((prev) => {
-        const target = prev.todos.find((t) => t.id === id);
-        if (!target || target.quadrant === quadrant) return prev;
-        moved = true;
-        return {
-          ...prev,
-          updatedAt: Date.now(),
-          todos: prev.todos.map((t) => (t.id === id ? { ...t, quadrant } : t)),
-        };
-      });
-      if (moved) {
-        showToast('할일 사분면을 이동했어요.');
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      if (!existing || existing.quadrant === quadrant) return;
+      const updated = { ...existing, quadrant };
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) => (t.id === id ? { ...t, quadrant } : t)),
+      }));
+      showToast('할일 사분면을 이동했어요.');
+      if (updated.googleEventId && updated.dueDate) {
+        void syncTodoToGoogle(updated);
       }
     },
-    [showToast],
+    [showToast, syncTodoToGoogle],
   );
 
   const rescheduleTodo = useCallback(
     (id: string, dueDate?: string, dueTime?: string) => {
-      let moved = false;
-      setData((prev) => {
-        const target = prev.todos.find((t) => t.id === id);
-        if (!target) return prev;
-        const nextDate = dueDate || undefined;
-        const nextTime = dueTime !== undefined ? dueTime || undefined : target.dueTime;
-        if (target.dueDate === nextDate && target.dueTime === nextTime) return prev;
-        moved = true;
-        return {
-          ...prev,
-          updatedAt: Date.now(),
-          todos: prev.todos.map((t) =>
-            t.id === id ? { ...t, dueDate: nextDate, dueTime: nextTime } : t,
-          ),
-        };
-      });
-      if (moved) {
-        if (dueDate) {
-          showToast(`일정을 ${formatKoreanDate(dueDate, { includeWeekday: true })}로 옮겼어요.`);
-        } else {
-          showToast('일정 날짜 지정을 해제했어요.');
-        }
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      if (!existing) return;
+      const nextDate = dueDate || undefined;
+      const nextTime = dueTime !== undefined ? dueTime || undefined : existing.dueTime;
+      if (existing.dueDate === nextDate && existing.dueTime === nextTime) return;
+
+      const updated: TodoItem = { ...existing, dueDate: nextDate, dueTime: nextTime };
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) =>
+          t.id === id ? { ...t, dueDate: nextDate, dueTime: nextTime } : t,
+        ),
+      }));
+
+      if (nextDate) {
+        showToast(`일정을 ${formatKoreanDate(nextDate, { includeWeekday: true })}로 옮겼어요.`);
+      } else {
+        showToast('일정 날짜 지정을 해제했어요.');
+      }
+      if (updated.dueDate || updated.googleEventId) {
+        void syncTodoToGoogle(updated);
       }
     },
-    [showToast],
+    [showToast, syncTodoToGoogle],
   );
 
   const addHabit = useCallback((input: AddHabitInput) => {
@@ -528,6 +707,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         disconnectGoogleDrive,
         syncNowToDrive,
         restoreFromDriveNow,
+        isGoogleConnected: driveStatus === 'synced' || driveStatus === 'syncing',
+        googleEvents,
+        calendarSyncLoading,
+        calendarSyncError,
+        refreshGoogleCalendar,
+        moveGoogleEventToDate,
       }}
     >
       {children}
