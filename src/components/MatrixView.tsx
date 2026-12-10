@@ -1,0 +1,229 @@
+import React, { useState } from 'react';
+import { Calendar, Check, Eye, EyeOff, FileText, GripVertical, Plus } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem } from '../types';
+import { formatShortDate, getTodayKey } from '../utils/date';
+
+interface MatrixViewProps {
+  onNewTodo: (quadrant?: QuadrantId) => void;
+  onEditTodo: (todo: TodoItem) => void;
+}
+
+export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
+  const { data, addTodo, toggleTodo, moveTodoQuadrant, toggleHideCompleted } = useApp();
+  const today = getTodayKey();
+  const [quickInputs, setQuickInputs] = useState<Record<QuadrantId, string>>({
+    q1: '',
+    q2: '',
+    q3: '',
+    q4: '',
+  });
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverQuadrant, setDragOverQuadrant] = useState<QuadrantId | null>(null);
+
+  const handleQuickSubmit = (e: React.FormEvent, quadrant: QuadrantId) => {
+    e.preventDefault();
+    const title = quickInputs[quadrant].trim();
+    if (!title) return;
+    addTodo({ title, quadrant });
+    setQuickInputs((prev) => ({ ...prev, [quadrant]: '' }));
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight">아이젠하워 매트릭스</h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            할일 카드를 드래그해 사분면 사이로 자유롭게 옮길 수 있습니다.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleHideCompleted}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            {data.settings.hideCompleted ? (
+              <>
+                <Eye className="h-3.5 w-3.5" />
+                완료 항목 보기
+              </>
+            ) : (
+              <>
+                <EyeOff className="h-3.5 w-3.5" />
+                완료 숨기기
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNewTodo('q1')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            새 할일
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {QUADRANT_ORDER.map((qid) => {
+          const meta = QUADRANT_META[qid];
+          const items = data.todos
+            .filter((t) => t.quadrant === qid && (!data.settings.hideCompleted || !t.completed))
+            .sort((a, b) => Number(a.completed) - Number(b.completed));
+
+          const isDragOver = dragOverQuadrant === qid;
+
+          return (
+            <section
+              key={qid}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverQuadrant !== qid) setDragOverQuadrant(qid);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDragOverQuadrant(null);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const todoId = e.dataTransfer.getData('text/plain') || draggedId;
+                if (todoId) {
+                  moveTodoQuadrant(todoId, qid);
+                }
+                setDraggedId(null);
+                setDragOverQuadrant(null);
+              }}
+              className={`flex min-h-[290px] flex-col rounded-2xl border bg-white p-4 shadow-xs transition dark:bg-zinc-900 ${
+                isDragOver
+                  ? 'border-indigo-500 ring-2 ring-indigo-500/40 dark:border-indigo-400'
+                  : meta.borderClass
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ${meta.badgeClass}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+                    {meta.code} · {meta.title}
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {meta.subtitle}
+                  </span>
+                </div>
+                <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {items.filter((i) => !i.completed).length}
+                </span>
+              </div>
+
+              <form onSubmit={(e) => handleQuickSubmit(e, qid)} className="mb-3">
+                <input
+                  type="text"
+                  value={quickInputs[qid]}
+                  onChange={(e) => setQuickInputs((prev) => ({ ...prev, [qid]: e.target.value }))}
+                  placeholder="+ 할일 추가 후 Enter"
+                  className="w-full rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-1.5 text-xs outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-800 dark:bg-zinc-950/60 dark:focus:border-indigo-400"
+                />
+              </form>
+
+              <div className="flex-1 space-y-2 overflow-y-auto">
+                {items.length === 0 ? (
+                  <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200/80 text-xs text-zinc-400 dark:border-zinc-800">
+                    할일을 추가하거나 여기로 드래그하세요
+                  </div>
+                ) : (
+                  items.map((todo) => {
+                    const isOverdue = Boolean(
+                      todo.dueDate && todo.dueDate < today && !todo.completed,
+                    );
+                    return (
+                      <div
+                        key={todo.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggedId(todo.id);
+                          e.dataTransfer.setData('text/plain', todo.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => {
+                          setDraggedId(null);
+                          setDragOverQuadrant(null);
+                        }}
+                        className={`group flex items-start gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/40 px-2.5 py-2 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:bg-zinc-800/50 ${
+                          draggedId === todo.id ? 'opacity-40' : ''
+                        }`}
+                      >
+                        <span className="mt-1 cursor-grab text-zinc-300 group-hover:text-zinc-500 dark:text-zinc-600 dark:group-hover:text-zinc-400">
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleTodo(todo.id)}
+                          aria-label="완료 체크"
+                          className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition ${
+                            todo.completed
+                              ? 'border-indigo-500 bg-indigo-500 text-white'
+                              : 'border-zinc-300 bg-white hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900'
+                          }`}
+                        >
+                          {todo.completed && <Check className="h-3 w-3" />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onEditTodo(todo)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p
+                            className={`text-xs font-medium leading-snug ${
+                              todo.completed
+                                ? 'text-zinc-400 line-through dark:text-zinc-500'
+                                : 'text-zinc-800 dark:text-zinc-100'
+                            }`}
+                          >
+                            {todo.title}
+                          </p>
+                          {(todo.dueDate || todo.memo) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
+                              {todo.dueDate && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium ${
+                                    isOverdue
+                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                      : 'bg-zinc-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                                  }`}
+                                >
+                                  <Calendar className="h-2.5 w-2.5" />
+                                  {formatShortDate(todo.dueDate)}
+                                  {todo.dueTime ? ` ${todo.dueTime}` : ''}
+                                </span>
+                              )}
+                              {todo.memo && (
+                                <span className="inline-flex items-center gap-1 text-zinc-400">
+                                  <FileText className="h-2.5 w-2.5" />
+                                  메모
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,770 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRightLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  GripVertical,
+  Move,
+  Plus,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { createLocalCalendarAdapter } from '../services/calendarAdapter';
+import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem, WEEKDAY_LABELS } from '../types';
+import {
+  addDays,
+  formatKoreanDate,
+  getDailyHabitSummary,
+  getMonthGrid,
+  getTodayKey,
+  getWeekDates,
+  isHabitDoneOn,
+  isHabitScheduledOn,
+  parseDateKey,
+} from '../utils/date';
+
+interface CalendarViewProps {
+  onNewTodo: (quadrant?: QuadrantId, dueDate?: string) => void;
+  onEditTodo: (todo: TodoItem) => void;
+}
+
+export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
+  const { data, toggleTodo, toggleHabitLog, addTodo, rescheduleTodo } = useApp();
+  const today = getTodayKey();
+
+  const [mode, setMode] = useState<'month' | 'week'>('month');
+  const [cursorDate, setCursorDate] = useState<string>(today);
+  const [selectedDate, setSelectedDate] = useState<string>(today);
+
+  // Desktop Drag-and-Drop state
+  const [draggingTodoId, setDraggingTodoId] = useState<string | null>(null);
+  const [dropTargetDate, setDropTargetDate] = useState<string | null>(null);
+  const [dropOverBacklog, setDropOverBacklog] = useState(false);
+
+  // Mobile/Touch Tap-to-Move state
+  const [movingTodoId, setMovingTodoId] = useState<string | null>(null);
+
+  // Inline quick add inside the selected-date panel
+  const [panelTitle, setPanelTitle] = useState('');
+  const [panelQuadrant, setPanelQuadrant] = useState<QuadrantId>('q2');
+
+  const cursorParsed = parseDateKey(cursorDate);
+  const cursorYear = cursorParsed.getFullYear();
+  const cursorMonth = cursorParsed.getMonth();
+
+  const monthCells = useMemo(() => getMonthGrid(cursorYear, cursorMonth), [cursorYear, cursorMonth]);
+  const weekCells = useMemo(() => getWeekDates(cursorDate), [cursorDate]);
+
+  const visibleStart = mode === 'month' ? monthCells[0] : weekCells[0];
+  const visibleEnd = mode === 'month' ? monthCells[monthCells.length - 1] : weekCells[6];
+
+  const adapter = useMemo(
+    () => createLocalCalendarAdapter(data.todos, (id, dateKey) => rescheduleTodo(id, dateKey)),
+    [data.todos, rescheduleTodo],
+  );
+
+  const visibleEvents = useMemo(
+    () => adapter.getEventsForRange(visibleStart, visibleEnd),
+    [adapter, visibleStart, visibleEnd],
+  );
+
+  const eventsByDate = useMemo(() => {
+    const map: Record<string, typeof visibleEvents> = {};
+    for (const ev of visibleEvents) {
+      if (!map[ev.dateKey]) map[ev.dateKey] = [];
+      map[ev.dateKey].push(ev);
+    }
+    return map;
+  }, [visibleEvents]);
+
+  const todoById = useMemo(() => {
+    const map: Record<string, TodoItem> = {};
+    for (const t of data.todos) map[t.id] = t;
+    return map;
+  }, [data.todos]);
+
+  const movingTodo = movingTodoId ? todoById[movingTodoId] : undefined;
+
+  const unscheduledTodos = useMemo(
+    () => data.todos.filter((t) => !t.dueDate && !t.completed),
+    [data.todos],
+  );
+
+  const selectedTodos = useMemo(
+    () =>
+      data.todos
+        .filter((t) => t.dueDate === selectedDate)
+        .sort((a, b) => Number(a.completed) - Number(b.completed)),
+    [data.todos, selectedDate],
+  );
+
+  const selectedHabits = useMemo(
+    () => data.habits.filter((h) => isHabitScheduledOn(h, selectedDate)),
+    [data.habits, selectedDate],
+  );
+
+  const handleNavigate = (direction: -1 | 1) => {
+    if (mode === 'month') {
+      const next = new Date(cursorYear, cursorMonth + direction, 1);
+      const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+      setCursorDate(nextKey);
+    } else {
+      setCursorDate(addDays(cursorDate, direction * 7));
+    }
+  };
+
+  const handleJumpToday = () => {
+    setCursorDate(today);
+    setSelectedDate(today);
+  };
+
+  const handleDateCellClick = (dateKey: string) => {
+    if (movingTodoId) {
+      adapter.moveEventToDate(movingTodoId, dateKey);
+      setMovingTodoId(null);
+      setSelectedDate(dateKey);
+      return;
+    }
+    setSelectedDate(dateKey);
+  };
+
+  const startBlockDrag = (e: React.DragEvent, todoId: string) => {
+    setDraggingTodoId(todoId);
+    e.dataTransfer.setData('text/plain', todoId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const endBlockDrag = () => {
+    setDraggingTodoId(null);
+    setDropTargetDate(null);
+    setDropOverBacklog(false);
+  };
+
+  const handleDropOnDate = (e: React.DragEvent, targetDateKey: string) => {
+    e.preventDefault();
+    const todoId = e.dataTransfer.getData('text/plain') || draggingTodoId;
+    if (todoId) {
+      adapter.moveEventToDate(todoId, targetDateKey);
+      setSelectedDate(targetDateKey);
+    }
+    endBlockDrag();
+  };
+
+  const handleDropOnBacklog = (e: React.DragEvent) => {
+    e.preventDefault();
+    const todoId = e.dataTransfer.getData('text/plain') || draggingTodoId;
+    if (todoId) {
+      rescheduleTodo(todoId, undefined);
+    }
+    endBlockDrag();
+  };
+
+  const handlePanelQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!panelTitle.trim()) return;
+    addTodo({
+      title: panelTitle.trim(),
+      quadrant: panelQuadrant,
+      dueDate: selectedDate,
+    });
+    setPanelTitle('');
+  };
+
+  const headerTitle =
+    mode === 'month'
+      ? `${cursorYear}년 ${cursorMonth + 1}월`
+      : `${formatKoreanDate(weekCells[0], { includeWeekday: false })} ~ ${formatKoreanDate(weekCells[6], { includeWeekday: false })}`;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      {/* Top Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-xl font-bold tracking-tight">{headerTitle}</h2>
+
+          <div className="flex items-center rounded-xl border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
+            <button
+              type="button"
+              onClick={() => handleNavigate(-1)}
+              aria-label="이전"
+              className="rounded-lg p-1.5 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleJumpToday}
+              className="rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              오늘
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate(1)}
+              aria-label="다음"
+              className="rounded-lg p-1.5 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300">
+            <Move className="h-3 w-3" />
+            드래그 또는 이동 버튼으로 날짜 변경
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-xl border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
+            <button
+              type="button"
+              onClick={() => setMode('month')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                mode === 'month'
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              월간
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('week')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                mode === 'week'
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              주간
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNewTodo('q2', selectedDate)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            일정 추가
+          </button>
+        </div>
+      </div>
+
+      {/* Tap-to-Move Banner (Mobile & Desktop friendly) */}
+      {movingTodo && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-300 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-900 shadow-xs dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-100">
+          <div className="flex min-w-0 items-center gap-2">
+            <ArrowRightLeft className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <span className="truncate">
+              <strong>&ldquo;{movingTodo.title}&rdquo;</strong> — 이동할 날짜를 달력에서 눌러주세요.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMovingTodoId(null)}
+            className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 shadow-xs hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200"
+          >
+            취소
+          </button>
+        </div>
+      )}
+
+      {/* Main Layout: Calendar + Right Detail Panel */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Calendar Surface */}
+        <section
+          className={`overflow-hidden rounded-2xl border bg-white shadow-xs lg:col-span-8 dark:bg-zinc-900 ${
+            movingTodo
+              ? 'border-indigo-400 ring-2 ring-indigo-500/30 dark:border-indigo-600'
+              : 'border-zinc-200/80 dark:border-zinc-800'
+          }`}
+        >
+          {/* Weekday Header */}
+          <div className="grid grid-cols-7 border-b border-zinc-200/80 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-950/40">
+            {WEEKDAY_LABELS.map((label, idx) => (
+              <div
+                key={label}
+                className={`py-2 text-center text-[11px] font-semibold ${
+                  idx === 0
+                    ? 'text-rose-500'
+                    : idx === 6
+                      ? 'text-indigo-500'
+                      : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          {mode === 'month' ? (
+            <div className="grid grid-cols-7 divide-x divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
+              {monthCells.map((dateKey) => {
+                const d = parseDateKey(dateKey);
+                const isCurrentMonth = d.getMonth() === cursorMonth;
+                const isToday = dateKey === today;
+                const isSelected = dateKey === selectedDate;
+                const isDropTarget = dropTargetDate === dateKey;
+                const dayEvents = eventsByDate[dateKey] ?? [];
+                const habitSum = getDailyHabitSummary(data.habits, data.habitLogs, dateKey);
+
+                return (
+                  <div
+                    key={dateKey}
+                    onClick={() => handleDateCellClick(dateKey)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropTargetDate !== dateKey) setDropTargetDate(dateKey);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setDropTargetDate((prev) => (prev === dateKey ? null : prev));
+                      }
+                    }}
+                    onDrop={(e) => handleDropOnDate(e, dateKey)}
+                    className={`min-h-[96px] cursor-pointer p-1.5 transition sm:min-h-[116px] ${
+                      isDropTarget
+                        ? 'bg-indigo-50/80 ring-2 ring-inset ring-indigo-500 dark:bg-indigo-950/50'
+                        : movingTodo
+                          ? 'hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
+                          : isSelected
+                            ? 'bg-zinc-50/90 ring-1 ring-inset ring-zinc-400 dark:bg-zinc-800/50 dark:ring-zinc-600'
+                            : isCurrentMonth
+                              ? 'bg-white hover:bg-zinc-50/60 dark:bg-zinc-900 dark:hover:bg-zinc-800/30'
+                              : 'bg-zinc-50/50 text-zinc-400 dark:bg-zinc-950/40 dark:text-zinc-600'
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-1">
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${
+                          isToday
+                            ? 'bg-indigo-600 text-white'
+                            : isCurrentMonth
+                              ? 'text-zinc-700 dark:text-zinc-200'
+                              : 'text-zinc-400 dark:text-zinc-600'
+                        }`}
+                      >
+                        {d.getDate()}
+                      </span>
+
+                      {habitSum.total > 0 && dateKey <= today && (
+                        <span
+                          title={`습관 ${habitSum.completed}/${habitSum.total} 완료`}
+                          className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                            habitSum.ratio === 1
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              : habitSum.completed > 0
+                                ? 'bg-amber-100/80 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {habitSum.completed}/{habitSum.total}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      {dayEvents.slice(0, 3).map((ev) => {
+                        const meta = QUADRANT_META[ev.quadrant];
+                        const todo = ev.todoId ? todoById[ev.todoId] : undefined;
+                        return (
+                          <div
+                            key={ev.id}
+                            draggable
+                            onDragStart={(e) => {
+                              e.stopPropagation();
+                              startBlockDrag(e, ev.id);
+                            }}
+                            onDragEnd={endBlockDrag}
+                            onClick={(e) => {
+                              if (movingTodoId) {
+                                return; // Let click bubble to date cell to place moving block
+                              }
+                              e.stopPropagation();
+                              setSelectedDate(dateKey);
+                              if (todo) onEditTodo(todo);
+                            }}
+                            title={`${ev.title} (드래그해서 날짜 이동)`}
+                            className={`flex cursor-grab items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition active:cursor-grabbing ${meta.blockClass} ${
+                              ev.completed ? 'opacity-50 line-through' : ''
+                            } ${draggingTodoId === ev.id ? 'opacity-40' : ''}`}
+                          >
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dotClass}`} />
+                            {ev.time && (
+                              <span className="hidden shrink-0 font-semibold sm:inline">
+                                {ev.time}
+                              </span>
+                            )}
+                            <span className="truncate">{ev.title}</span>
+                          </div>
+                        );
+                      })}
+                      {dayEvents.length > 3 && (
+                        <div className="px-1 text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                          +{dayEvents.length - 3}개 더보기
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-7 divide-x divide-zinc-200/70 dark:divide-zinc-800/80">
+              {weekCells.map((dateKey) => {
+                const d = parseDateKey(dateKey);
+                const isToday = dateKey === today;
+                const isSelected = dateKey === selectedDate;
+                const isDropTarget = dropTargetDate === dateKey;
+                const dayEvents = eventsByDate[dateKey] ?? [];
+                const habitSum = getDailyHabitSummary(data.habits, data.habitLogs, dateKey);
+
+                return (
+                  <div
+                    key={dateKey}
+                    onClick={() => handleDateCellClick(dateKey)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropTargetDate !== dateKey) setDropTargetDate(dateKey);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setDropTargetDate((prev) => (prev === dateKey ? null : prev));
+                      }
+                    }}
+                    onDrop={(e) => handleDropOnDate(e, dateKey)}
+                    className={`flex min-h-[380px] cursor-pointer flex-col p-2 transition ${
+                      isDropTarget
+                        ? 'bg-indigo-50/80 ring-2 ring-inset ring-indigo-500 dark:bg-indigo-950/50'
+                        : movingTodo
+                          ? 'hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
+                          : isSelected
+                            ? 'bg-zinc-50/90 ring-1 ring-inset ring-zinc-400 dark:bg-zinc-800/50 dark:ring-zinc-600'
+                            : 'bg-white hover:bg-zinc-50/60 dark:bg-zinc-900 dark:hover:bg-zinc-800/30'
+                    }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2 dark:border-zinc-800">
+                      <span
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                          isToday ? 'bg-indigo-600 text-white' : 'text-zinc-700 dark:text-zinc-200'
+                        }`}
+                      >
+                        {d.getDate()}
+                      </span>
+                      {habitSum.total > 0 && (
+                        <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          {habitSum.completed}/{habitSum.total}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex-1 space-y-1.5">
+                      {dayEvents.map((ev) => {
+                        const meta = QUADRANT_META[ev.quadrant];
+                        const todo = ev.todoId ? todoById[ev.todoId] : undefined;
+                        return (
+                          <div
+                            key={ev.id}
+                            draggable
+                            onDragStart={(e) => {
+                              e.stopPropagation();
+                              startBlockDrag(e, ev.id);
+                            }}
+                            onDragEnd={endBlockDrag}
+                            onClick={(e) => {
+                              if (movingTodoId) return;
+                              e.stopPropagation();
+                              setSelectedDate(dateKey);
+                              if (todo) onEditTodo(todo);
+                            }}
+                            className={`cursor-grab rounded-lg border p-2 text-xs transition active:cursor-grabbing ${meta.blockClass} ${
+                              ev.completed ? 'opacity-50 line-through' : ''
+                            } ${draggingTodoId === ev.id ? 'opacity-40' : ''}`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-semibold opacity-80">
+                              <span>{meta.code}</span>
+                              {ev.time && <span>{ev.time}</span>}
+                            </div>
+                            <p className="mt-0.5 line-clamp-2 font-medium leading-snug">{ev.title}</p>
+                          </div>
+                        );
+                      })}
+                      {dayEvents.length === 0 && (
+                        <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-zinc-200/80 text-[10px] text-zinc-400 dark:border-zinc-800">
+                          드롭하여 이동
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Right Detail Panel + Draggable/Movable Backlog */}
+        <aside className="space-y-4 lg:col-span-4">
+          <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                  선택한 날짜
+                </p>
+                <h3 className="text-sm font-bold">{formatKoreanDate(selectedDate)}</h3>
+              </div>
+              {selectedDate !== today && (
+                <button
+                  type="button"
+                  onClick={handleJumpToday}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                >
+                  오늘로
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handlePanelQuickAdd} className="mb-4 space-y-2">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={panelTitle}
+                  onChange={(e) => setPanelTitle(e.target.value)}
+                  placeholder="이 날짜에 할일 추가..."
+                  className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs outline-none focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950"
+                />
+                <select
+                  value={panelQuadrant}
+                  onChange={(e) => setPanelQuadrant(e.target.value as QuadrantId)}
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold outline-none dark:border-zinc-700 dark:bg-zinc-950"
+                >
+                  {QUADRANT_ORDER.map((qid) => (
+                    <option key={qid} value={qid}>
+                      {QUADRANT_META[qid].code}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </form>
+
+            <div className="mb-4">
+              <h4 className="mb-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                할일 ({selectedTodos.length})
+              </h4>
+              {selectedTodos.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-zinc-200 py-4 text-center text-xs text-zinc-400 dark:border-zinc-800">
+                  등록된 할일이 없습니다.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {selectedTodos.map((todo) => {
+                    const meta = QUADRANT_META[todo.quadrant];
+                    const isMoving = movingTodoId === todo.id;
+                    return (
+                      <li
+                        key={todo.id}
+                        draggable
+                        onDragStart={(e) => startBlockDrag(e, todo.id)}
+                        onDragEnd={endBlockDrag}
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition ${
+                          isMoving
+                            ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-400 dark:bg-indigo-950/40'
+                            : 'border-zinc-200/80 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50'
+                        }`}
+                      >
+                        <GripVertical className="hidden h-3.5 w-3.5 shrink-0 cursor-grab text-zinc-300 sm:block dark:text-zinc-600" />
+                        <button
+                          type="button"
+                          onClick={() => toggleTodo(todo.id)}
+                          className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
+                            todo.completed
+                              ? 'border-indigo-500 bg-indigo-500 text-white'
+                              : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'
+                          }`}
+                        >
+                          {todo.completed && <Check className="h-3 w-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditTodo(todo)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`truncate text-xs font-medium ${
+                                todo.completed ? 'text-zinc-400 line-through' : ''
+                              }`}
+                            >
+                              {todo.title}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${meta.badgeClass}`}
+                            >
+                              {meta.code}
+                            </span>
+                          </div>
+                          {todo.dueTime && (
+                            <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-zinc-500">
+                              <Clock className="h-2.5 w-2.5" />
+                              {todo.dueTime}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          title="다른 날짜로 옮기기"
+                          onClick={() => setMovingTodoId((prev) => (prev === todo.id ? null : todo.id))}
+                          className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition ${
+                            isMoving
+                              ? 'bg-indigo-600 text-white'
+                              : 'text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                          }`}
+                        >
+                          <ArrowRightLeft className="h-3 w-3" />
+                          이동
+                        </button>
+                        <button
+                          type="button"
+                          title="날짜 지정 해제"
+                          onClick={() => rescheduleTodo(todo.id, undefined)}
+                          className="rounded p-1 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+                습관 체크 ({selectedHabits.length})
+              </h4>
+              {selectedHabits.length === 0 ? (
+                <p className="text-xs text-zinc-400">예정된 습관이 없습니다.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {selectedHabits.map((habit) => {
+                    const done = isHabitDoneOn(habit.id, selectedDate, data.habitLogs);
+                    return (
+                      <li key={habit.id}>
+                        <button
+                          type="button"
+                          onClick={() => toggleHabitLog(habit.id, selectedDate)}
+                          className={`flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition ${
+                            done
+                              ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/50 dark:bg-emerald-950/30'
+                              : 'border-zinc-200/80 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              done
+                                ? 'border-emerald-500 bg-emerald-500 text-white'
+                                : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'
+                            }`}
+                          >
+                            {done && <Check className="h-3 w-3" />}
+                          </span>
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: habit.color }}
+                          />
+                          <span className={`truncate font-medium ${done ? 'text-zinc-400 line-through' : ''}`}>
+                            {habit.title}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (!dropOverBacklog) setDropOverBacklog(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDropOverBacklog(false);
+              }
+            }}
+            onDrop={handleDropOnBacklog}
+            className={`rounded-2xl border bg-white p-4 shadow-xs transition dark:bg-zinc-900 ${
+              dropOverBacklog
+                ? 'border-indigo-500 ring-2 ring-indigo-500/40'
+                : 'border-zinc-200/80 dark:border-zinc-800'
+            }`}
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <h4 className="text-xs font-semibold">날짜 미지정 할일 ({unscheduledTodos.length})</h4>
+              <span className="text-[10px] text-zinc-400">드래그 또는 이동</span>
+            </div>
+
+            {unscheduledTodos.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-zinc-200 py-4 text-center text-[11px] text-zinc-400 dark:border-zinc-800">
+                모든 미완료 할일에 날짜가 지정되어 있습니다.
+              </p>
+            ) : (
+              <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+                {unscheduledTodos.map((todo) => {
+                  const meta = QUADRANT_META[todo.quadrant];
+                  const isMoving = movingTodoId === todo.id;
+                  return (
+                    <div
+                      key={todo.id}
+                      draggable
+                      onDragStart={(e) => startBlockDrag(e, todo.id)}
+                      onDragEnd={endBlockDrag}
+                      className={`flex cursor-grab items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition active:cursor-grabbing ${meta.blockClass} ${
+                        draggingTodoId === todo.id ? 'opacity-40' : ''
+                      } ${isMoving ? 'ring-2 ring-indigo-500' : ''}`}
+                    >
+                      <GripVertical className="hidden h-3.5 w-3.5 shrink-0 opacity-60 sm:block" />
+                      <button
+                        type="button"
+                        onClick={() => onEditTodo(todo)}
+                        className="min-w-0 flex-1 truncate text-left font-medium"
+                      >
+                        {todo.title}
+                      </button>
+                      <span className="shrink-0 text-[10px] font-bold opacity-75">{meta.code}</span>
+                      <button
+                        type="button"
+                        onClick={() => setMovingTodoId((prev) => (prev === todo.id ? null : todo.id))}
+                        className={`inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          isMoving ? 'bg-indigo-600 text-white' : 'bg-white/70 dark:bg-zinc-900/60'
+                        }`}
+                      >
+                        <ArrowRightLeft className="h-2.5 w-2.5" />
+                        배치
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

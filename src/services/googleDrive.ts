@@ -1,0 +1,243 @@
+import { AppData } from '../types';
+import { parseImportedData } from '../utils/storage';
+
+const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const BACKUP_FILENAME = 'focus-matrix-backup.json';
+
+interface TokenResponse {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface TokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: '' | 'consent' | 'select_account' }) => void;
+}
+
+interface GoogleAccountsOAuth2 {
+  initTokenClient: (config: {
+    client_id: string;
+    scope: string;
+    callback: (response: TokenResponse) => void;
+    error_callback?: (err: { type?: string; message?: string }) => void;
+  }) => TokenClient;
+  revoke: (token: string, done?: () => void) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: GoogleAccountsOAuth2;
+      };
+    };
+  }
+}
+
+export class DriveAuthExpiredError extends Error {
+  constructor() {
+    super('Google Drive 로그인 세션이 만료되었습니다. 다시 연결해 주세요.');
+    this.name = 'DriveAuthExpiredError';
+  }
+}
+
+let gisLoadPromise: Promise<void> | null = null;
+
+export function loadGisScript(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('브라우저 환경에서만 지원됩니다.'));
+  }
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+  if (gisLoadPromise) return gisLoadPromise;
+
+  gisLoadPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SCRIPT_URL}"]`);
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Google 로그인 스크립트를 불러오지 못했습니다.')), {
+        once: true,
+      });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = GIS_SCRIPT_URL;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.google?.accounts?.oauth2) {
+        resolve();
+      } else {
+        reject(new Error('Google OAuth 클라이언트를 초기화할 수 없습니다.'));
+      }
+    };
+    script.onerror = () => {
+      gisLoadPromise = null;
+      reject(new Error('Google 로그인 스크립트를 불러오지 못했습니다. 네트워크를 확인하세요.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisLoadPromise;
+}
+
+export async function requestDriveAccessToken(
+  clientId: string,
+  prompt: '' | 'consent' | 'select_account' = 'select_account',
+): Promise<string> {
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    throw new Error('Google OAuth Client ID를 먼저 입력해 주세요.');
+  }
+
+  await loadGisScript();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google OAuth 라이브러리를 찾을 수 없습니다.');
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: trimmed,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(new Error(resp.error_description || resp.error || 'Google 로그인에 실패했습니다.'));
+          return;
+        }
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        reject(new Error(err?.message || 'Google 로그인 팝업이 닫혔거나 차단되었습니다.'));
+      },
+    });
+    client.requestAccessToken({ prompt });
+  });
+}
+
+export function revokeDriveToken(accessToken: string): void {
+  try {
+    window.google?.accounts?.oauth2?.revoke(accessToken);
+  } catch {
+    // ignore
+  }
+}
+
+interface DriveFileMeta {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+}
+
+export async function findBackupFile(accessToken: string): Promise<DriveFileMeta | null> {
+  const q = encodeURIComponent(`name='${BACKUP_FILENAME}' and trashed=false`);
+  const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (res.status === 401) throw new DriveAuthExpiredError();
+  if (!res.ok) {
+    throw new Error(`Google Drive 조회 실패 (HTTP ${res.status})`);
+  }
+
+  const json = (await res.json()) as { files?: DriveFileMeta[] };
+  return json.files && json.files.length > 0 ? json.files[0] : null;
+}
+
+export async function downloadBackupFromDrive(
+  accessToken: string,
+): Promise<{ fileId: string; modifiedTime?: string; data: AppData } | null> {
+  const file = await findBackupFile(accessToken);
+  if (!file) return null;
+
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (res.status === 401) throw new DriveAuthExpiredError();
+  if (!res.ok) {
+    throw new Error(`Google Drive 백업 다운로드 실패 (HTTP ${res.status})`);
+  }
+
+  const text = await res.text();
+  const data = parseImportedData(text);
+  return {
+    fileId: file.id,
+    modifiedTime: file.modifiedTime,
+    data,
+  };
+}
+
+export async function uploadBackupToDrive(
+  accessToken: string,
+  data: AppData,
+  existingFileId?: string | null,
+): Promise<{ fileId: string; modifiedTime?: string }> {
+  const content = JSON.stringify(data, null, 2);
+
+  if (existingFileId) {
+    const res = await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media&fields=id,modifiedTime`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: content,
+      },
+    );
+    if (res.status === 401) throw new DriveAuthExpiredError();
+    if (res.ok) {
+      const json = (await res.json()) as { id: string; modifiedTime?: string };
+      return { fileId: json.id, modifiedTime: json.modifiedTime };
+    }
+    if (res.status !== 404) {
+      throw new Error(`Google Drive 업로드 실패 (HTTP ${res.status})`);
+    }
+  }
+
+  const boundary = 'focus_matrix_multipart_boundary';
+  const metadata = {
+    name: BACKUP_FILENAME,
+    parents: ['appDataFolder'],
+    mimeType: 'application/json',
+  };
+
+  const multipartBody = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    JSON.stringify(metadata),
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    content,
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    },
+  );
+
+  if (res.status === 401) throw new DriveAuthExpiredError();
+  if (!res.ok) {
+    throw new Error(`Google Drive 백업 생성 실패 (HTTP ${res.status})`);
+  }
+
+  const json = (await res.json()) as { id: string; modifiedTime?: string };
+  return { fileId: json.id, modifiedTime: json.modifiedTime };
+}

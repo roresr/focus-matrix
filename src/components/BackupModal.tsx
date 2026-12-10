@@ -1,0 +1,294 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Cloud,
+  CloudOff,
+  Download,
+  RefreshCw,
+  RotateCcw,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+interface BackupModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function BackupModal({ open, onClose }: BackupModalProps) {
+  const {
+    data,
+    exportData,
+    importData,
+    resetDemoData,
+    googleClientId,
+    setGoogleClientId,
+    driveStatus,
+    driveLastSyncedAt,
+    driveError,
+    connectGoogleDrive,
+    disconnectGoogleDrive,
+    syncNowToDrive,
+    restoreFromDriveNow,
+  } = useApp();
+
+  const [error, setError] = useState<string | null>(null);
+  const [clientIdInput, setClientIdInput] = useState(googleClientId);
+  const [showGuide, setShowGuide] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setClientIdInput(googleClientId);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose, googleClientId]);
+
+  if (!open) return null;
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importData(text);
+      setError(null);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '파일을 읽는 중 오류가 발생했습니다.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConnectDrive = async () => {
+    setGoogleClientId(clientIdInput);
+    await connectGoogleDrive();
+  };
+
+  const statusBadge = () => {
+    switch (driveStatus) {
+      case 'synced':
+        return (
+          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+            자동 백업 켜짐 {driveLastSyncedAt ? `(${driveLastSyncedAt})` : ''}
+          </span>
+        );
+      case 'syncing':
+      case 'connecting':
+        return (
+          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+            동기화 중...
+          </span>
+        );
+      case 'expired':
+        return (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+            세션 만료 · 재연결 필요
+          </span>
+        );
+      case 'error':
+        return (
+          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+            오류
+          </span>
+        );
+      default:
+        return (
+          <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+            미연결
+          </span>
+        );
+    }
+  };
+
+  const isConnected = driveStatus === 'synced' || driveStatus === 'syncing';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-semibold">데이터 백업 및 복원</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Section 1: Google Drive Auto Sync */}
+        <section className="mb-5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/50">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cloud className="h-4 w-4 text-indigo-500" />
+              <h4 className="text-xs font-bold">Google Drive 자동 백업 · 복원</h4>
+            </div>
+            {statusBadge()}
+          </div>
+
+          <p className="mb-3 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+            앱 전용 숨김 공간(<code className="rounded bg-zinc-200/70 px-1 dark:bg-zinc-800">appDataFolder</code>)에
+            수정 사항을 2초 뒤 자동 백업하고, 다른 기기에서 연결하면 더 최신 데이터를 자동으로 복원합니다.
+          </p>
+
+          <div className="mb-3">
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                Google OAuth Client ID
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowGuide((v) => !v)}
+                className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                {showGuide ? '발급 안내 닫기' : 'Client ID 발급 방법'}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={clientIdInput}
+              onChange={(e) => {
+                setClientIdInput(e.target.value);
+                setGoogleClientId(e.target.value);
+              }}
+              placeholder="1234567890-xxxx.apps.googleusercontent.com"
+              className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+            />
+          </div>
+
+          {showGuide && (
+            <ol className="mb-3 list-decimal space-y-1 rounded-xl border border-indigo-200/70 bg-indigo-50/60 p-3 pl-6 text-[11px] leading-relaxed text-zinc-700 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-zinc-300">
+              <li>Google Cloud Console에서 프로젝트 생성 후 <strong>Google Drive API</strong> 사용 설정</li>
+              <li>OAuth 동의 화면 설정 및 테스트 사용자에 본인 Gmail 추가</li>
+              <li>사용자 인증 정보 → <strong>OAuth 클라이언트 ID (웹 애플리케이션)</strong> 생성</li>
+              <li>
+                승인된 자바스크립트 원본에 현재 주소(예: <code className="font-mono">{window.location.origin}</code>) 추가
+              </li>
+              <li>발급된 Client ID를 위 입력칸 또는 Vercel 환경변수 <code className="font-mono">VITE_GOOGLE_CLIENT_ID</code>에 입력</li>
+            </ol>
+          )}
+
+          {driveError && (
+            <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+              {driveError}
+            </div>
+          )}
+
+          {!isConnected ? (
+            <button
+              type="button"
+              disabled={driveStatus === 'connecting'}
+              onClick={handleConnectDrive}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <Cloud className="h-4 w-4" />
+              {driveStatus === 'expired'
+                ? 'Google 다시 연결하기'
+                : driveStatus === 'connecting'
+                  ? 'Google 연결 중...'
+                  : 'Google Drive 연결 및 자동 백업 시작'}
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={driveStatus === 'syncing'}
+                  onClick={syncNowToDrive}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${driveStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  지금 백업
+                </button>
+                <button
+                  type="button"
+                  disabled={driveStatus === 'syncing'}
+                  onClick={restoreFromDriveNow}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  드라이브에서 복원
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={disconnectGoogleDrive}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-medium text-zinc-500 hover:bg-zinc-200/60 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              >
+                <CloudOff className="h-3.5 w-3.5" />
+                Google Drive 연결 해제
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Section 2: Local JSON Backup */}
+        <section>
+          <div className="mb-2.5 flex items-center justify-between text-xs">
+            <span className="font-bold">로컬 JSON 파일 백업</span>
+            <span className="text-zinc-500 dark:text-zinc-400">
+              할일 {data.todos.length}개 · 습관 {data.habits.length}개
+            </span>
+          </div>
+
+          {error && (
+            <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+              {error}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={exportData}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <Download className="h-4 w-4" />
+              JSON 백업 파일 내보내기
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Upload className="h-4 w-4" />
+              JSON 백업 파일에서 복원하기
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                resetDemoData();
+                onClose();
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              샘플 데이터로 초기화
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
