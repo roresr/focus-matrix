@@ -206,6 +206,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Debounced auto-backup to Google Drive whenever data.updatedAt changes while connected
   useEffect(() => {
     if (driveStatus !== 'synced' || !driveTokenRef.current) return;
+    if (data.updatedAt === 0) return;
     if (skipNextAutoUploadRef.current) {
       skipNextAutoUploadRef.current = false;
       return;
@@ -349,16 +350,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const remote = await downloadBackupFromDrive(token);
       if (remote) {
         driveFileIdRef.current = remote.fileId;
-        if (remote.data.updatedAt > latestData.updatedAt) {
+        if (latestData.updatedAt === 0 || remote.data.updatedAt > latestData.updatedAt) {
           skipNextAutoUploadRef.current = true;
           latestData = remote.data;
           setData(remote.data);
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
           showToast('구글 드라이브 백업 복원 및 캘린더 연동이 완료됐어요.');
-        } else {
+        } else if (latestData.updatedAt > remote.data.updatedAt) {
           const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
           driveFileIdRef.current = uploaded.fileId;
+          setDriveStatus('synced');
+          setDriveLastSyncedAt(formatSyncTime());
+          if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
+        } else {
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
           if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');

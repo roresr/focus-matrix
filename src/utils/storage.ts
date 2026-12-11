@@ -102,7 +102,7 @@ export function createSeedData(): AppData {
 
   return {
     version: 1,
-    updatedAt: Date.now(),
+    updatedAt: 0, // Unmodified seed data must not overwrite an existing Drive backup
     todos,
     habits,
     habitLogs,
@@ -133,7 +133,7 @@ export function normalizeHabit(raw: Partial<HabitItem> & { frequency?: string })
 export function normalizeAppData(parsed: Partial<AppData>): AppData {
   return {
     version: 1,
-    updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     todos: Array.isArray(parsed.todos) ? parsed.todos : [],
     habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
