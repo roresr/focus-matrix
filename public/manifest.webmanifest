@@ -1,19 +1,36 @@
 {
   "name": "포커스 매트릭스",
-  "short_name": "포커스매트릭스",
+  "short_name": "포커스 매트릭스",
   "description": "아이젠하워 매트릭스 할일 · 습관 트래커 · 캘린더 미니앱",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fafafa",
-  "theme_color": "#4f46e5",
+  "orientation": "portrait",
+  "background_color": "#121316",
+  "theme_color": "#121316",
   "lang": "ko",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }
-

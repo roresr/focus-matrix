@@ -146,7 +146,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [data]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
+    const isDark = data.settings.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#09090b' : '#fafafa');
+    }
   }, [data.settings.theme]);
 
   useEffect(() => {

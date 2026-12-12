@@ -6,6 +6,7 @@ import { HabitModal } from './components/HabitModal';
 import { HabitsView } from './components/HabitsView';
 import { Layout } from './components/Layout';
 import { MatrixView } from './components/MatrixView';
+import { SplashScreen } from './components/SplashScreen';
 import { TodayView } from './components/TodayView';
 import { TodoModal } from './components/TodoModal';
 import { HabitItem, QuadrantId, TodoItem, ViewType } from './types';
@@ -63,6 +64,7 @@ function AppShell() {
 
   return (
     <>
+      <SplashScreen />
       <Layout
         activeView={activeView}
         onChangeView={setActiveView}
