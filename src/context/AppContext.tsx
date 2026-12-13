@@ -20,7 +20,7 @@ import {
   uploadBackupToDrive,
 } from '../services/googleDrive';
 import { AppData, GoogleCalendarEvent, HabitItem, QuadrantId, TodoItem } from '../types';
-import { formatKoreanDate } from '../utils/date';
+import { formatKoreanDate, getTodayKey } from '../utils/date';
 import {
   createSeedData,
   exportAppData,
@@ -68,6 +68,7 @@ interface AppContextValue {
   updateHabit: (id: string, patch: Partial<Omit<HabitItem, 'id' | 'createdAt'>>) => void;
   deleteHabit: (id: string) => void;
   toggleHabitLog: (habitId: string, dateKey: string) => void;
+  logFocusMinutes: (minutes: number) => void;
   toggleTheme: () => void;
   toggleHideCompleted: () => void;
   exportData: () => void;
@@ -735,6 +736,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const logFocusMinutes = useCallback((minutes: number) => {
+    if (minutes <= 0) return;
+    const today = getTodayKey();
+    setData((prev) => {
+      const currentMap = prev.focusMinutesByDate ?? {};
+      const nextMinutes = (currentMap[today] ?? 0) + Math.round(minutes);
+      return {
+        ...prev,
+        updatedAt: Date.now(),
+        focusMinutesByDate: {
+          ...currentMap,
+          [today]: nextMinutes,
+        },
+      };
+    });
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setData((prev) => ({
       ...prev,
@@ -793,6 +811,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateHabit,
         deleteHabit,
         toggleHabitLog,
+        logFocusMinutes,
         toggleTheme,
         toggleHideCompleted,
         exportData,

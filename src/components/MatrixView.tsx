@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Calendar, Check, Eye, EyeOff, FileText, GripVertical, Plus } from 'lucide-react';
+import { Calendar, Check, Eye, EyeOff, FileText, GripVertical, Play, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useTimer } from '../context/TimerContext';
 import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem } from '../types';
 import { formatShortDate, getTodayKey } from '../utils/date';
 
@@ -11,6 +12,7 @@ interface MatrixViewProps {
 
 export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
   const { data, addTodo, toggleTodo, moveTodoQuadrant, toggleHideCompleted } = useApp();
+  const { openTimerForTodo } = useTimer();
   const today = getTodayKey();
   const [quickInputs, setQuickInputs] = useState<Record<QuadrantId, string>>({
     q1: '',
@@ -215,6 +217,18 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                             </div>
                           )}
                         </button>
+
+                        {!todo.completed && (
+                          <button
+                            type="button"
+                            onClick={() => openTimerForTodo(todo.id)}
+                            title="집중 타이머 시작"
+                            aria-label="집중 타이머 시작"
+                            className="mt-0.5 shrink-0 rounded-md p-1 text-zinc-400 opacity-100 transition hover:bg-indigo-50 hover:text-indigo-600 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-300"
+                          >
+                            <Play className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     );
                   })

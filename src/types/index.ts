@@ -50,6 +50,7 @@ export interface AppData {
   todos: TodoItem[];
   habits: HabitItem[];
   habitLogs: HabitLogs;
+  focusMinutesByDate?: Record<string, number>; // YYYY-MM-DD -> total focus minutes
   settings: AppSettings;
 }
 

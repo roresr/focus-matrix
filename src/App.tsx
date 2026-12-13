@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { AppProvider } from './context/AppContext';
+import { TimerProvider } from './context/TimerContext';
 import { BackupModal } from './components/BackupModal';
 import { CalendarView } from './components/CalendarView';
+import { FocusTimerModal } from './components/FocusTimerModal';
 import { HabitModal } from './components/HabitModal';
 import { HabitsView } from './components/HabitsView';
 import { Layout } from './components/Layout';
@@ -102,6 +104,7 @@ function AppShell() {
       />
 
       <BackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
+      <FocusTimerModal />
     </>
   );
 }
@@ -109,7 +112,9 @@ function AppShell() {
 export function App() {
   return (
     <AppProvider>
-      <AppShell />
+      <TimerProvider>
+        <AppShell />
+      </TimerProvider>
     </AppProvider>
   );
 }

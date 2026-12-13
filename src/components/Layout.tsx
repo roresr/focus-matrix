@@ -8,8 +8,10 @@ import {
   Moon,
   Sun,
   Target,
+  Timer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { formatTimerClock, useTimer } from '../context/TimerContext';
 import { ViewType } from '../types';
 import { getDailyHabitSummary, getTodayKey } from '../utils/date';
 import { BrandMark } from './BrandMark';
@@ -30,9 +32,11 @@ const NAV_ITEMS: { id: ViewType; label: string; icon: React.ComponentType<{ clas
 
 export function Layout({ activeView, onChangeView, onOpenBackup, children }: LayoutProps) {
   const { data, toast, toggleTheme, driveStatus } = useApp();
+  const { openTimerModal, isRunning, remainingSeconds } = useTimer();
   const today = getTodayKey();
   const habitSummary = getDailyHabitSummary(data.habits, data.habitLogs, today);
   const openTodosCount = data.todos.filter((t) => !t.completed).length;
+  const todayFocusMinutes = data.focusMinutesByDate?.[today] ?? 0;
 
   const driveDotClass =
     driveStatus === 'synced'
@@ -101,6 +105,23 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
           <div className="mt-auto space-y-1.5 pt-4">
             <button
               type="button"
+              onClick={openTimerModal}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/70"
+            >
+              <span className="flex items-center gap-2">
+                <Timer className={`h-4 w-4 ${isRunning ? 'text-indigo-500' : ''}`} />
+                <span>포커스 타이머</span>
+              </span>
+              {isRunning ? (
+                <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-600 tabular-nums dark:bg-indigo-950/60 dark:text-indigo-300">
+                  {formatTimerClock(remainingSeconds)}
+                </span>
+              ) : todayFocusMinutes > 0 ? (
+                <span className="text-[11px] text-zinc-400">{todayFocusMinutes}분</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
               onClick={toggleTheme}
               className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/70"
             >
@@ -138,6 +159,19 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
               </span>
             </div>
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={openTimerModal}
+                aria-label="포커스 타이머"
+                className={`relative rounded-lg p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+                  isRunning ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                <Timer className="h-4 w-4" />
+                {isRunning && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}

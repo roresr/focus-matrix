@@ -106,6 +106,7 @@ export function createSeedData(): AppData {
     todos,
     habits,
     habitLogs,
+    focusMinutesByDate: {},
     settings: {
       theme: 'light',
       hideCompleted: false,
@@ -137,6 +138,10 @@ export function normalizeAppData(parsed: Partial<AppData>): AppData {
     todos: Array.isArray(parsed.todos) ? parsed.todos : [],
     habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
+    focusMinutesByDate:
+      parsed.focusMinutesByDate && typeof parsed.focusMinutesByDate === 'object'
+        ? parsed.focusMinutesByDate
+        : {},
     settings: {
       theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light',
       hideCompleted: Boolean(parsed.settings?.hideCompleted),

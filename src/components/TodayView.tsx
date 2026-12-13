@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { AlertCircle, Check, Clock, Flame, Plus, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, Clock, Flame, Play, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useTimer } from '../context/TimerContext';
 import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem } from '../types';
 import {
   formatKoreanDate,
@@ -19,6 +20,7 @@ interface TodayViewProps {
 
 export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
   const { data, toggleTodo, toggleHabitLog, addTodo } = useApp();
+  const { openTimerForTodo } = useTimer();
   const today = getTodayKey();
   const [quickTitle, setQuickTitle] = useState('');
   const [quickQuadrant, setQuickQuadrant] = useState<QuadrantId>('q1');
@@ -283,6 +285,19 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
                         )}
                       </button>
                     </div>
+
+                    {!todo.completed && (
+                      <button
+                        type="button"
+                        onClick={() => openTimerForTodo(todo.id)}
+                        title="이 할일로 집중 타이머 시작"
+                        aria-label="집중 타이머 시작"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/50 dark:hover:text-indigo-300"
+                      >
+                        <Play className="h-3 w-3" />
+                        집중
+                      </button>
+                    )}
                   </li>
                 );
               })}
