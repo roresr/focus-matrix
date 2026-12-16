@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppProvider } from './context/AppContext';
-import { TimerProvider, useTimer } from './context/TimerContext';
 import { BackupModal } from './components/BackupModal';
 import { CalendarView } from './components/CalendarView';
-import { FocusTimerModal } from './components/FocusTimerModal';
 import { HabitModal } from './components/HabitModal';
 import { HabitsView } from './components/HabitsView';
 import { Layout } from './components/Layout';
@@ -13,7 +11,7 @@ import { TodayView } from './components/TodayView';
 import { TodoModal } from './components/TodoModal';
 import { HabitItem, TodoItem, TodoQuadrant, ViewType } from './types';
 
-type OverlayName = 'todo' | 'habit' | 'backup' | 'timer';
+type OverlayName = 'todo' | 'habit' | 'backup';
 
 interface HistoryEntryState {
   fm: true;
@@ -28,7 +26,6 @@ function isValidView(v: unknown): v is ViewType {
 }
 
 function AppShell() {
-  const { modalOpen: timerModalOpen, closeTimerModal } = useTimer();
   const [activeView, setActiveView] = useState<ViewType>('today');
 
   const [todoModalState, setTodoModalState] = useState<{
@@ -54,22 +51,18 @@ function AppShell() {
   const [backupOpen, setBackupOpen] = useState(false);
 
   const ignoringPopRef = useRef(false);
-  const closedByPopRef = useRef(false);
-  const prevTimerOpenRef = useRef(timerModalOpen);
 
   const latestRef = useRef({
     activeView,
     todoOpen: todoModalState.open,
     habitOpen: habitModalState.open,
     backupOpen,
-    timerModalOpen,
   });
   latestRef.current = {
     activeView,
     todoOpen: todoModalState.open,
     habitOpen: habitModalState.open,
     backupOpen,
-    timerModalOpen,
   };
 
   // Initialize base history entry so mobile Back button navigates within the app
@@ -96,22 +89,6 @@ function AppShell() {
     }
   }, []);
 
-  // Synchronize timerModalOpen (which lives in TimerContext) with browser history
-  useEffect(() => {
-    const wasOpen = prevTimerOpenRef.current;
-    prevTimerOpenRef.current = timerModalOpen;
-
-    if (!wasOpen && timerModalOpen) {
-      pushHistory(latestRef.current.activeView, 'timer');
-    } else if (wasOpen && !timerModalOpen) {
-      if (closedByPopRef.current) {
-        closedByPopRef.current = false;
-      } else {
-        popOverlayHistoryIfTop('timer');
-      }
-    }
-  }, [timerModalOpen, pushHistory, popOverlayHistoryIfTop]);
-
   // Handle hardware/browser Back button without accidentally exiting the app
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -133,11 +110,6 @@ function AppShell() {
         setTodoModalState((prev) => ({ ...prev, open: false }));
         return;
       }
-      if (cur.timerModalOpen) {
-        closedByPopRef.current = true;
-        closeTimerModal();
-        return;
-      }
 
       const state = event.state as Partial<HistoryEntryState> | null;
       if (state?.fm && isValidView(state.view)) {
@@ -149,7 +121,7 @@ function AppShell() {
 
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [closeTimerModal]);
+  }, []);
 
   const handleChangeView = useCallback(
     (nextView: ViewType) => {
@@ -255,7 +227,6 @@ function AppShell() {
       />
 
       <BackupModal open={backupOpen} onClose={closeBackup} />
-      <FocusTimerModal />
     </>
   );
 }
@@ -263,9 +234,7 @@ function AppShell() {
 export function App() {
   return (
     <AppProvider>
-      <TimerProvider>
-        <AppShell />
-      </TimerProvider>
+      <AppShell />
     </AppProvider>
   );
 }

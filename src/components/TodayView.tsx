@@ -6,13 +6,11 @@ import {
   Check,
   Clock,
   Flame,
-  Play,
   Plus,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useTimer } from '../context/TimerContext';
 import { compareTodoQuadrant, QUADRANT_META, TodoItem, TodoQuadrant } from '../types';
 import {
   formatKoreanDate,
@@ -41,7 +39,6 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
     archiveOverdueTodo,
     restoreArchivedDueDate,
   } = useApp();
-  const { openTimerForTodo } = useTimer();
   const today = getTodayKey();
 
   const [quickTitle, setQuickTitle] = useState('');
@@ -423,19 +420,6 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
                         )}
                       </div>
                     </div>
-
-                    {!todo.completed && (
-                      <button
-                        type="button"
-                        onClick={() => openTimerForTodo(todo.id)}
-                        title="이 할일로 집중 타이머 시작"
-                        aria-label="집중 타이머 시작"
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition active:scale-95 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/50 dark:hover:text-indigo-300"
-                      >
-                        <Play className="h-3 w-3" />
-                        집중
-                      </button>
-                    )}
                   </li>
                 );
               })}

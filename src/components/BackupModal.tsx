@@ -119,7 +119,6 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
   const sampleTodoCount = data.todos.filter((t) => t.isSample).length;
   const sampleHabitCount = data.habits.filter((h) => h.isSample).length;
   const totalSampleCount = sampleTodoCount + sampleHabitCount;
-  const focusSessionCount = (data.focusSessions ?? []).length;
 
   return (
     <div
@@ -276,7 +275,7 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1 text-xs">
             <span className="font-bold">로컬 JSON 파일 백업</span>
             <span className="text-zinc-500 dark:text-zinc-400">
-              할일 {data.todos.length}개 · 습관 {data.habits.length}개 · 집중 {focusSessionCount}건
+              할일 {data.todos.length}개 · 습관 {data.habits.length}개
             </span>
           </div>
 

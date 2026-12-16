@@ -6,12 +6,10 @@ import {
   EyeOff,
   FileText,
   GripVertical,
-  Play,
   Plus,
   RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useTimer } from '../context/TimerContext';
 import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem, TodoQuadrant } from '../types';
 import { formatShortDate, getTodayKey } from '../utils/date';
 
@@ -29,7 +27,6 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
     restoreArchivedDueDate,
     toggleHideCompleted,
   } = useApp();
-  const { openTimerForTodo } = useTimer();
   const today = getTodayKey();
   const [quickInputs, setQuickInputs] = useState<Record<QuadrantId, string>>({
     q1: '',
@@ -272,19 +269,6 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                             </div>
                           )}
                         </div>
-
-                        {!todo.completed && (
-                          <button
-                            type="button"
-                            onClick={() => openTimerForTodo(todo.id)}
-                            title="집중 타이머 시작"
-                            aria-label="집중 타이머 시작"
-                            className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg border border-zinc-200/80 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition active:scale-95 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-300"
-                          >
-                            <Play className="h-3 w-3" />
-                            <span className="sm:hidden md:inline">집중</span>
-                          </button>
-                        )}
                       </div>
                     );
                   })
@@ -393,17 +377,6 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                         </span>
                       )}
                     </button>
-
-                    {!todo.completed && (
-                      <button
-                        type="button"
-                        onClick={() => openTimerForTodo(todo.id)}
-                        className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                      >
-                        <Play className="h-3 w-3" />
-                        집중
-                      </button>
-                    )}
                   </div>
 
                   {/* 1-tap mobile assignment buttons */}

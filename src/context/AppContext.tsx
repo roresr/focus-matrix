@@ -21,13 +21,12 @@ import {
 } from '../services/googleDrive';
 import {
   AppData,
-  FocusSessionLog,
   GoogleCalendarEvent,
   HabitItem,
   TodoItem,
   TodoQuadrant,
 } from '../types';
-import { formatKoreanDate, getTodayKey } from '../utils/date';
+import { formatKoreanDate } from '../utils/date';
 import {
   createSeedData,
   exportAppData,
@@ -44,20 +43,6 @@ interface AddTodoInput {
   quadrant?: TodoQuadrant;
   dueDate?: string;
   dueTime?: string;
-}
-
-export interface LogFocusSessionInput {
-  sessionId: string;
-  elapsedSeconds: number;
-  todoId?: string;
-  outcome: 'completed' | 'incomplete';
-}
-
-export interface LogFocusSessionResult {
-  recorded: boolean;
-  reason?: 'too_short' | 'duplicate';
-  minutes: number;
-  completedTodo: boolean;
 }
 
 interface AddHabitInput {
@@ -91,8 +76,6 @@ interface AppContextValue {
   updateHabit: (id: string, patch: Partial<Omit<HabitItem, 'id' | 'createdAt'>>) => void;
   deleteHabit: (id: string) => void;
   toggleHabitLog: (habitId: string, dateKey: string) => void;
-  logFocusMinutes: (minutes: number) => void;
-  logFocusSession: (input: LogFocusSessionInput) => LogFocusSessionResult;
   toggleTheme: () => void;
   toggleHideCompleted: () => void;
   exportData: () => void;
@@ -149,15 +132,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const usingServerAuthRef = useRef<boolean>(false);
   const tokenRefreshTimerRef = useRef<number | null>(null);
   const skipNextAutoUploadRef = useRef<boolean>(false);
-  const loggedSessionIdsRef = useRef<Set<string>>(
-    new Set((data.focusSessions ?? []).map((s) => s.id)),
-  );
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
-  // Sync in-memory idempotency set whenever data changes (e.g. Drive restore / JSON import / reset)
-  useEffect(() => {
-    loggedSessionIdsRef.current = new Set((data.focusSessions ?? []).map((s) => s.id));
-  }, [data.focusSessions]);
 
   const [googleEvents, setGoogleEvents] = useState<GoogleCalendarEvent[]>([]);
   const [calendarSyncLoading, setCalendarSyncLoading] = useState(false);
@@ -842,124 +818,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const logFocusMinutes = useCallback((minutes: number) => {
-    if (minutes <= 0) return;
-    const today = getTodayKey();
-    setData((prev) => {
-      const currentMap = prev.focusMinutesByDate ?? {};
-      const nextMinutes = (currentMap[today] ?? 0) + Math.round(minutes);
-      return {
-        ...prev,
-        updatedAt: Date.now(),
-        focusMinutesByDate: {
-          ...currentMap,
-          [today]: nextMinutes,
-        },
-      };
-    });
-  }, []);
-
-  const logFocusSession = useCallback(
-    (input: LogFocusSessionInput): LogFocusSessionResult => {
-      const safeElapsed = Math.max(0, Math.floor(input.elapsedSeconds));
-      const minutes = Math.floor(safeElapsed / 60);
-      const today = getTodayKey();
-      const alreadyLogged =
-        loggedSessionIdsRef.current.has(input.sessionId) ||
-        (dataRef.current.focusSessions ?? []).some((s) => s.id === input.sessionId);
-
-      const targetTodo = input.todoId
-        ? dataRef.current.todos.find((t) => t.id === input.todoId)
-        : undefined;
-      const shouldCompleteTodo =
-        input.outcome === 'completed' && Boolean(targetTodo && !targetTodo.completed);
-
-      if (alreadyLogged) {
-        return {
-          recorded: false,
-          reason: 'duplicate',
-          minutes: 0,
-          completedTodo: false,
-        };
-      }
-
-      if (safeElapsed < 60 || minutes < 1) {
-        if (shouldCompleteTodo && targetTodo) {
-          loggedSessionIdsRef.current.add(input.sessionId);
-      const completedAt = new Date().toISOString();
-          const updatedTodo: TodoItem = { ...targetTodo, completed: true, completedAt };
-          setData((prev) => ({
-            ...prev,
-            updatedAt: Date.now(),
-            todos: prev.todos.map((t) =>
-              t.id === targetTodo.id ? { ...t, completed: true, completedAt } : t,
-            ),
-          }));
-          if (updatedTodo.googleEventId && updatedTodo.dueDate) {
-            void syncTodoToGoogle(updatedTodo);
-          }
-        }
-        return {
-          recorded: false,
-          reason: 'too_short',
-          minutes: 0,
-          completedTodo: shouldCompleteTodo,
-        };
-      }
-
-      loggedSessionIdsRef.current.add(input.sessionId);
-      const completedAt = new Date().toISOString();
-      const newLog: FocusSessionLog = {
-        id: input.sessionId,
-        dateKey: today,
-        minutes,
-        elapsedSeconds: safeElapsed,
-        todoId: input.todoId || undefined,
-        outcome: input.outcome,
-        completedAt,
-      };
-
-      setData((prev) => {
-        const existingSessions = prev.focusSessions ?? [];
-        if (existingSessions.some((s) => s.id === input.sessionId)) {
-          return prev;
-        }
-        const currentMap = prev.focusMinutesByDate ?? {};
-        const nextMinutes = (currentMap[today] ?? 0) + minutes;
-        const nextTodos =
-          shouldCompleteTodo && input.todoId
-            ? prev.todos.map((t) =>
-                t.id === input.todoId && !t.completed
-                  ? { ...t, completed: true, completedAt }
-                  : t,
-              )
-            : prev.todos;
-
-        return {
-          ...prev,
-          updatedAt: Date.now(),
-          todos: nextTodos,
-          focusMinutesByDate: {
-            ...currentMap,
-            [today]: nextMinutes,
-          },
-          focusSessions: [newLog, ...existingSessions],
-        };
-      });
-
-      if (shouldCompleteTodo && targetTodo?.googleEventId && targetTodo.dueDate) {
-        void syncTodoToGoogle({ ...targetTodo, completed: true, completedAt });
-      }
-
-      return {
-        recorded: true,
-        minutes,
-        completedTodo: shouldCompleteTodo,
-      };
-    },
-    [syncTodoToGoogle],
-  );
-
   const toggleTheme = useCallback(() => {
     setData((prev) => ({
       ...prev,
@@ -1041,8 +899,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateHabit,
         deleteHabit,
         toggleHabitLog,
-        logFocusMinutes,
-        logFocusSession,
         toggleTheme,
         toggleHideCompleted,
         exportData,

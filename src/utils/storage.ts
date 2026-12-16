@@ -1,6 +1,5 @@
 import {
   AppData,
-  FocusSessionLog,
   HabitItem,
   HabitLogs,
   TODO_QUADRANT_ORDER,
@@ -122,8 +121,6 @@ export function createSeedData(): AppData {
     todos,
     habits,
     habitLogs,
-    focusMinutesByDate: {},
-    focusSessions: [],
     settings: {
       theme: 'light',
       hideCompleted: false,
@@ -181,37 +178,6 @@ export function normalizeHabit(raw: Partial<HabitItem> & { frequency?: string })
   };
 }
 
-export function normalizeFocusSessions(raw: unknown): FocusSessionLog[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const result: FocusSessionLog[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Partial<FocusSessionLog>;
-    if (typeof rec.id !== 'string' || !rec.id || seen.has(rec.id)) continue;
-    if (typeof rec.dateKey !== 'string' || !rec.dateKey) continue;
-    const minutes = typeof rec.minutes === 'number' && Number.isFinite(rec.minutes) ? Math.floor(rec.minutes) : 0;
-    if (minutes < 1) continue;
-    seen.add(rec.id);
-    result.push({
-      id: rec.id,
-      dateKey: rec.dateKey,
-      minutes,
-      elapsedSeconds:
-        typeof rec.elapsedSeconds === 'number' && Number.isFinite(rec.elapsedSeconds)
-          ? Math.max(60, Math.floor(rec.elapsedSeconds))
-          : minutes * 60,
-      todoId: typeof rec.todoId === 'string' && rec.todoId ? rec.todoId : undefined,
-      outcome: rec.outcome === 'completed' ? 'completed' : 'incomplete',
-      completedAt:
-        typeof rec.completedAt === 'string' && rec.completedAt
-          ? rec.completedAt
-          : new Date().toISOString(),
-    });
-  }
-  return result;
-}
-
 export function normalizeAppData(parsed: Partial<AppData>): AppData {
   return {
     version: 1,
@@ -219,11 +185,6 @@ export function normalizeAppData(parsed: Partial<AppData>): AppData {
     todos: Array.isArray(parsed.todos) ? parsed.todos.map(normalizeTodo) : [],
     habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
-    focusMinutesByDate:
-      parsed.focusMinutesByDate && typeof parsed.focusMinutesByDate === 'object'
-        ? parsed.focusMinutesByDate
-        : {},
-    focusSessions: normalizeFocusSessions(parsed.focusSessions),
     settings: {
       theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light',
       hideCompleted: Boolean(parsed.settings?.hideCompleted),

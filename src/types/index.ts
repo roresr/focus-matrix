@@ -18,16 +18,6 @@ export interface TodoItem {
   isSample?: boolean;
 }
 
-export interface FocusSessionLog {
-  id: string; // Unique sessionId for idempotent recording
-  dateKey: string; // YYYY-MM-DD
-  minutes: number; // Recorded whole minutes (>= 1)
-  elapsedSeconds: number;
-  todoId?: string;
-  outcome: 'completed' | 'incomplete';
-  completedAt: string; // ISO timestamp
-}
-
 export interface GoogleCalendarEvent {
   id: string;
   title: string;
@@ -64,8 +54,6 @@ export interface AppData {
   todos: TodoItem[];
   habits: HabitItem[];
   habitLogs: HabitLogs;
-  focusMinutesByDate?: Record<string, number>; // YYYY-MM-DD -> total focus minutes
-  focusSessions?: FocusSessionLog[]; // Idempotent focus session history
   settings: AppSettings;
 }
 
