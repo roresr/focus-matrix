@@ -1,4 +1,4 @@
-import { QuadrantId, TodoItem } from '../types';
+import { compareTodoQuadrant, TodoItem, TodoQuadrant } from '../types';
 
 export interface CalendarEvent {
   id: string;
@@ -7,7 +7,7 @@ export interface CalendarEvent {
   title: string;
   dateKey: string;
   time?: string;
-  quadrant: QuadrantId;
+  quadrant: TodoQuadrant;
   completed: boolean;
 }
 
@@ -41,7 +41,7 @@ export function createLocalCalendarAdapter(
           if (a.time && b.time) return a.time.localeCompare(b.time);
           if (a.time) return -1;
           if (b.time) return 1;
-          return a.quadrant.localeCompare(b.quadrant);
+          return compareTodoQuadrant(a.quadrant, b.quadrant);
         });
     },
     moveEventToDate(eventId, targetDateKey) {

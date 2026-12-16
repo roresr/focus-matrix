@@ -5,6 +5,7 @@ import {
   Download,
   RefreshCw,
   RotateCcw,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     data,
     exportData,
     importData,
+    clearSampleData,
     resetDemoData,
     googleClientId,
     setGoogleClientId,
@@ -114,14 +116,18 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
   };
 
   const isConnected = driveStatus === 'synced' || driveStatus === 'syncing';
+  const sampleTodoCount = data.todos.filter((t) => t.isSample).length;
+  const sampleHabitCount = data.habits.filter((h) => h.isSample).length;
+  const totalSampleCount = sampleTodoCount + sampleHabitCount;
+  const focusSessionCount = (data.focusSessions ?? []).length;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-5 dark:border-zinc-800 dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -267,12 +273,28 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
 
         {/* Section 2: Local JSON Backup */}
         <section>
-          <div className="mb-2.5 flex items-center justify-between text-xs">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1 text-xs">
             <span className="font-bold">로컬 JSON 파일 백업</span>
             <span className="text-zinc-500 dark:text-zinc-400">
-              할일 {data.todos.length}개 · 습관 {data.habits.length}개
+              할일 {data.todos.length}개 · 습관 {data.habits.length}개 · 집중 {focusSessionCount}건
             </span>
           </div>
+
+          {totalSampleCount > 0 && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              <span>
+                예시 데이터 감지: 할일 {sampleTodoCount}개 · 습관 {sampleHabitCount}개
+              </span>
+              <button
+                type="button"
+                onClick={clearSampleData}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[10px] font-semibold text-amber-800 shadow-xs hover:bg-amber-100/70 dark:bg-zinc-900 dark:text-amber-300"
+              >
+                <Trash2 className="h-3 w-3" />
+                예시만 정리
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">

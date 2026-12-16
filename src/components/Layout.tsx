@@ -32,10 +32,12 @@ const NAV_ITEMS: { id: ViewType; label: string; icon: React.ComponentType<{ clas
 
 export function Layout({ activeView, onChangeView, onOpenBackup, children }: LayoutProps) {
   const { data, toast, toggleTheme, driveStatus } = useApp();
-  const { openTimerModal, isRunning, remainingSeconds } = useTimer();
+  const { openTimerModal, isRunning, remainingSeconds, pendingCompletion } = useTimer();
   const today = getTodayKey();
   const habitSummary = getDailyHabitSummary(data.habits, data.habitLogs, today);
   const openTodosCount = data.todos.filter((t) => !t.completed).length;
+  const todayDueTodos = data.todos.filter((t) => t.dueDate === today);
+  const todayDueCompleted = todayDueTodos.filter((t) => t.completed).length;
   const todayFocusMinutes = data.focusMinutesByDate?.[today] ?? 0;
 
   const driveDotClass =
@@ -96,9 +98,14 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
                 style={{ width: `${Math.round(habitSummary.ratio * 100)}%` }}
               />
             </div>
-            <div className="mt-2.5 flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-              <span>남은 할일 {openTodosCount}개</span>
+            <div className="mt-2.5 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                <span>전체 남은 할일 {openTodosCount}개</span>
+              </div>
+              <div className="pl-5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                오늘 완료 {todayDueCompleted}/{todayDueTodos.length} (오늘 기한)
+              </div>
             </div>
           </div>
 
@@ -109,10 +116,16 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
               className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/70"
             >
               <span className="flex items-center gap-2">
-                <Timer className={`h-4 w-4 ${isRunning ? 'text-indigo-500' : ''}`} />
+                <Timer
+                  className={`h-4 w-4 ${isRunning || pendingCompletion ? 'text-indigo-500' : ''}`}
+                />
                 <span>포커스 타이머</span>
               </span>
-              {isRunning ? (
+              {pendingCompletion ? (
+                <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  종료 확인
+                </span>
+              ) : isRunning ? (
                 <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-600 tabular-nums dark:bg-indigo-950/60 dark:text-indigo-300">
                   {formatTimerClock(remainingSeconds)}
                 </span>
@@ -164,11 +177,13 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
                 onClick={openTimerModal}
                 aria-label="포커스 타이머"
                 className={`relative rounded-lg p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                  isRunning ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-600 dark:text-zinc-300'
+                  isRunning || pendingCompletion
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : 'text-zinc-600 dark:text-zinc-300'
                 }`}
               >
                 <Timer className="h-4 w-4" />
-                {isRunning && (
+                {(isRunning || pendingCompletion) && (
                   <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
                 )}
               </button>

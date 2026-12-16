@@ -1,4 +1,5 @@
 export type QuadrantId = 'q1' | 'q2' | 'q3' | 'q4';
+export type TodoQuadrant = QuadrantId | 'unassigned';
 
 export type ViewType = 'today' | 'matrix' | 'habits' | 'calendar';
 
@@ -6,13 +7,25 @@ export interface TodoItem {
   id: string;
   title: string;
   memo?: string;
-  quadrant: QuadrantId;
+  quadrant: TodoQuadrant;
   dueDate?: string; // YYYY-MM-DD
+  archivedDueDate?: string; // Original dueDate saved when archived without due date
   dueTime?: string; // HH:mm
   googleEventId?: string; // Linked Google Calendar event ID
   completed: boolean;
   completedAt?: string;
   createdAt: string;
+  isSample?: boolean;
+}
+
+export interface FocusSessionLog {
+  id: string; // Unique sessionId for idempotent recording
+  dateKey: string; // YYYY-MM-DD
+  minutes: number; // Recorded whole minutes (>= 1)
+  elapsedSeconds: number;
+  todoId?: string;
+  outcome: 'completed' | 'incomplete';
+  completedAt: string; // ISO timestamp
 }
 
 export interface GoogleCalendarEvent {
@@ -35,6 +48,7 @@ export interface HabitItem {
   weeklyTarget: number; // 7 for daily, 1..6 for weekly_target
   weekdays?: number[]; // Legacy migration field only
   createdAt: string;
+  isSample?: boolean;
 }
 
 export type HabitLogs = Record<string, string[]>; // dateKey (YYYY-MM-DD) -> habitId[]
@@ -51,11 +65,12 @@ export interface AppData {
   habits: HabitItem[];
   habitLogs: HabitLogs;
   focusMinutesByDate?: Record<string, number>; // YYYY-MM-DD -> total focus minutes
+  focusSessions?: FocusSessionLog[]; // Idempotent focus session history
   settings: AppSettings;
 }
 
 export interface QuadrantMeta {
-  id: QuadrantId;
+  id: TodoQuadrant;
   code: string;
   title: string;
   subtitle: string;
@@ -68,8 +83,13 @@ export interface QuadrantMeta {
 }
 
 export const QUADRANT_ORDER: QuadrantId[] = ['q1', 'q2', 'q3', 'q4'];
+export const TODO_QUADRANT_ORDER: TodoQuadrant[] = ['q1', 'q2', 'q3', 'q4', 'unassigned'];
 
-export const QUADRANT_META: Record<QuadrantId, QuadrantMeta> = {
+export function compareTodoQuadrant(a: TodoQuadrant, b: TodoQuadrant): number {
+  return TODO_QUADRANT_ORDER.indexOf(a) - TODO_QUADRANT_ORDER.indexOf(b);
+}
+
+export const QUADRANT_META: Record<TodoQuadrant, QuadrantMeta> = {
   q1: {
     id: 'q1',
     code: 'Q1',
@@ -125,6 +145,20 @@ export const QUADRANT_META: Record<QuadrantId, QuadrantMeta> = {
     blockClass:
       'bg-zinc-100 text-zinc-800 border-zinc-200 hover:bg-zinc-200/70 dark:bg-zinc-800/80 dark:text-zinc-200 dark:border-zinc-700 dark:hover:bg-zinc-800',
     dotClass: 'bg-slate-500',
+  },
+  unassigned: {
+    id: 'unassigned',
+    code: '미정',
+    title: '사분면 미정',
+    subtitle: '분류 전 임시 보관',
+    shortLabel: '미정',
+    badgeClass:
+      'bg-zinc-100 text-zinc-600 ring-zinc-300/80 dark:bg-zinc-800/80 dark:text-zinc-300 dark:ring-zinc-700',
+    borderClass: 'border-dashed border-zinc-300 dark:border-zinc-700',
+    accentBgClass: 'bg-zinc-400/10 dark:bg-zinc-500/15',
+    blockClass:
+      'bg-zinc-50 text-zinc-700 border-dashed border-zinc-300 hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700 dark:hover:bg-zinc-800',
+    dotClass: 'bg-zinc-400',
   },
 };
 

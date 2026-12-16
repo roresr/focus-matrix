@@ -19,7 +19,14 @@ import {
   startServerGoogleLogin,
   uploadBackupToDrive,
 } from '../services/googleDrive';
-import { AppData, GoogleCalendarEvent, HabitItem, QuadrantId, TodoItem } from '../types';
+import {
+  AppData,
+  FocusSessionLog,
+  GoogleCalendarEvent,
+  HabitItem,
+  TodoItem,
+  TodoQuadrant,
+} from '../types';
 import { formatKoreanDate, getTodayKey } from '../utils/date';
 import {
   createSeedData,
@@ -34,9 +41,23 @@ import {
 interface AddTodoInput {
   title: string;
   memo?: string;
-  quadrant: QuadrantId;
+  quadrant?: TodoQuadrant;
   dueDate?: string;
   dueTime?: string;
+}
+
+export interface LogFocusSessionInput {
+  sessionId: string;
+  elapsedSeconds: number;
+  todoId?: string;
+  outcome: 'completed' | 'incomplete';
+}
+
+export interface LogFocusSessionResult {
+  recorded: boolean;
+  reason?: 'too_short' | 'duplicate';
+  minutes: number;
+  completedTodo: boolean;
 }
 
 interface AddHabitInput {
@@ -62,17 +83,21 @@ interface AppContextValue {
   updateTodo: (id: string, patch: Partial<Omit<TodoItem, 'id' | 'createdAt'>>) => void;
   deleteTodo: (id: string) => void;
   toggleTodo: (id: string) => void;
-  moveTodoQuadrant: (id: string, quadrant: QuadrantId) => void;
+  moveTodoQuadrant: (id: string, quadrant: TodoQuadrant) => void;
   rescheduleTodo: (id: string, dueDate?: string, dueTime?: string) => void;
+  archiveOverdueTodo: (id: string) => void;
+  restoreArchivedDueDate: (id: string) => void;
   addHabit: (input: AddHabitInput) => void;
   updateHabit: (id: string, patch: Partial<Omit<HabitItem, 'id' | 'createdAt'>>) => void;
   deleteHabit: (id: string) => void;
   toggleHabitLog: (habitId: string, dateKey: string) => void;
   logFocusMinutes: (minutes: number) => void;
+  logFocusSession: (input: LogFocusSessionInput) => LogFocusSessionResult;
   toggleTheme: () => void;
   toggleHideCompleted: () => void;
   exportData: () => void;
   importData: (rawJson: string) => void;
+  clearSampleData: () => void;
   resetDemoData: () => void;
   googleClientId: string;
   setGoogleClientId: (clientId: string) => void;
@@ -124,8 +149,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const usingServerAuthRef = useRef<boolean>(false);
   const tokenRefreshTimerRef = useRef<number | null>(null);
   const skipNextAutoUploadRef = useRef<boolean>(false);
+  const loggedSessionIdsRef = useRef<Set<string>>(
+    new Set((data.focusSessions ?? []).map((s) => s.id)),
+  );
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
+  // Sync in-memory idempotency set whenever data changes (e.g. Drive restore / JSON import / reset)
+  useEffect(() => {
+    loggedSessionIdsRef.current = new Set((data.focusSessions ?? []).map((s) => s.id));
+  }, [data.focusSessions]);
 
   const [googleEvents, setGoogleEvents] = useState<GoogleCalendarEvent[]>([]);
   const [calendarSyncLoading, setCalendarSyncLoading] = useState(false);
@@ -551,7 +583,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         id: makeId('todo'),
         title,
         memo: input.memo?.trim() || undefined,
-        quadrant: input.quadrant,
+        quadrant: input.quadrant ?? 'unassigned',
         dueDate: input.dueDate || undefined,
         dueTime: input.dueTime || undefined,
         completed: false,
@@ -572,11 +604,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateTodo = useCallback(
     (id: string, patch: Partial<Omit<TodoItem, 'id' | 'createdAt'>>) => {
       const existing = dataRef.current.todos.find((t) => t.id === id);
-      const updated = existing ? { ...existing, ...patch } : null;
+      const effectivePatch: Partial<Omit<TodoItem, 'id' | 'createdAt'>> = {
+        ...patch,
+        ...(patch.dueDate ? { archivedDueDate: undefined } : {}),
+        isSample: undefined,
+      };
+      const updated = existing ? { ...existing, ...effectivePatch } : null;
       setData((prev) => ({
         ...prev,
         updatedAt: Date.now(),
-        todos: prev.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        todos: prev.todos.map((t) => (t.id === id ? { ...t, ...effectivePatch } : t)),
       }));
       if (updated && (updated.dueDate || updated.googleEventId)) {
         void syncTodoToGoogle(updated);
@@ -628,7 +665,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const moveTodoQuadrant = useCallback(
-    (id: string, quadrant: QuadrantId) => {
+    (id: string, quadrant: TodoQuadrant) => {
       const existing = dataRef.current.todos.find((t) => t.id === id);
       if (!existing || existing.quadrant === quadrant) return;
       const updated = { ...existing, quadrant };
@@ -637,7 +674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: Date.now(),
         todos: prev.todos.map((t) => (t.id === id ? { ...t, quadrant } : t)),
       }));
-      showToast('할일 사분면을 이동했어요.');
+      showToast(quadrant === 'unassigned' ? '사분면을 미정으로 옮겼어요.' : '할일 사분면을 이동했어요.');
       if (updated.googleEventId && updated.dueDate) {
         void syncTodoToGoogle(updated);
       }
@@ -651,14 +688,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!existing) return;
       const nextDate = dueDate || undefined;
       const nextTime = dueTime !== undefined ? dueTime || undefined : existing.dueTime;
-      if (existing.dueDate === nextDate && existing.dueTime === nextTime) return;
+      const nextArchivedDueDate = nextDate ? undefined : existing.archivedDueDate;
+      if (
+        existing.dueDate === nextDate &&
+        existing.dueTime === nextTime &&
+        existing.archivedDueDate === nextArchivedDueDate
+      ) {
+        return;
+      }
 
-      const updated: TodoItem = { ...existing, dueDate: nextDate, dueTime: nextTime };
+      const updated: TodoItem = {
+        ...existing,
+        dueDate: nextDate,
+        dueTime: nextTime,
+        archivedDueDate: nextArchivedDueDate,
+      };
       setData((prev) => ({
         ...prev,
         updatedAt: Date.now(),
         todos: prev.todos.map((t) =>
-          t.id === id ? { ...t, dueDate: nextDate, dueTime: nextTime } : t,
+          t.id === id
+            ? {
+                ...t,
+                dueDate: nextDate,
+                dueTime: nextTime,
+                archivedDueDate: nextArchivedDueDate,
+              }
+            : t,
         ),
       }));
 
@@ -670,6 +726,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (updated.dueDate || updated.googleEventId) {
         void syncTodoToGoogle(updated);
       }
+    },
+    [showToast, syncTodoToGoogle],
+  );
+
+  const archiveOverdueTodo = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      if (!existing || !existing.dueDate) return;
+
+      const originalDue = existing.dueDate;
+      const updated: TodoItem = {
+        ...existing,
+        dueDate: undefined,
+        archivedDueDate: originalDue,
+      };
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) =>
+          t.id === id ? { ...t, dueDate: undefined, archivedDueDate: originalDue } : t,
+        ),
+      }));
+      showToast('기한 없이 보관했어요. 원래 기한으로 언제든 되돌릴 수 있어요.');
+      if (existing.googleEventId) {
+        void syncTodoToGoogle(updated);
+      }
+    },
+    [showToast, syncTodoToGoogle],
+  );
+
+  const restoreArchivedDueDate = useCallback(
+    (id: string) => {
+      const existing = dataRef.current.todos.find((t) => t.id === id);
+      if (!existing || !existing.archivedDueDate) return;
+
+      const restoredDate = existing.archivedDueDate;
+      const updated: TodoItem = {
+        ...existing,
+        dueDate: restoredDate,
+        archivedDueDate: undefined,
+      };
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.map((t) =>
+          t.id === id ? { ...t, dueDate: restoredDate, archivedDueDate: undefined } : t,
+        ),
+      }));
+      showToast(`원래 기한(${formatKoreanDate(restoredDate, { includeWeekday: true })})으로 복원했어요.`);
+      void syncTodoToGoogle(updated);
     },
     [showToast, syncTodoToGoogle],
   );
@@ -753,6 +859,107 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const logFocusSession = useCallback(
+    (input: LogFocusSessionInput): LogFocusSessionResult => {
+      const safeElapsed = Math.max(0, Math.floor(input.elapsedSeconds));
+      const minutes = Math.floor(safeElapsed / 60);
+      const today = getTodayKey();
+      const alreadyLogged =
+        loggedSessionIdsRef.current.has(input.sessionId) ||
+        (dataRef.current.focusSessions ?? []).some((s) => s.id === input.sessionId);
+
+      const targetTodo = input.todoId
+        ? dataRef.current.todos.find((t) => t.id === input.todoId)
+        : undefined;
+      const shouldCompleteTodo =
+        input.outcome === 'completed' && Boolean(targetTodo && !targetTodo.completed);
+
+      if (alreadyLogged) {
+        return {
+          recorded: false,
+          reason: 'duplicate',
+          minutes: 0,
+          completedTodo: false,
+        };
+      }
+
+      if (safeElapsed < 60 || minutes < 1) {
+        if (shouldCompleteTodo && targetTodo) {
+          loggedSessionIdsRef.current.add(input.sessionId);
+      const completedAt = new Date().toISOString();
+          const updatedTodo: TodoItem = { ...targetTodo, completed: true, completedAt };
+          setData((prev) => ({
+            ...prev,
+            updatedAt: Date.now(),
+            todos: prev.todos.map((t) =>
+              t.id === targetTodo.id ? { ...t, completed: true, completedAt } : t,
+            ),
+          }));
+          if (updatedTodo.googleEventId && updatedTodo.dueDate) {
+            void syncTodoToGoogle(updatedTodo);
+          }
+        }
+        return {
+          recorded: false,
+          reason: 'too_short',
+          minutes: 0,
+          completedTodo: shouldCompleteTodo,
+        };
+      }
+
+      loggedSessionIdsRef.current.add(input.sessionId);
+      const completedAt = new Date().toISOString();
+      const newLog: FocusSessionLog = {
+        id: input.sessionId,
+        dateKey: today,
+        minutes,
+        elapsedSeconds: safeElapsed,
+        todoId: input.todoId || undefined,
+        outcome: input.outcome,
+        completedAt,
+      };
+
+      setData((prev) => {
+        const existingSessions = prev.focusSessions ?? [];
+        if (existingSessions.some((s) => s.id === input.sessionId)) {
+          return prev;
+        }
+        const currentMap = prev.focusMinutesByDate ?? {};
+        const nextMinutes = (currentMap[today] ?? 0) + minutes;
+        const nextTodos =
+          shouldCompleteTodo && input.todoId
+            ? prev.todos.map((t) =>
+                t.id === input.todoId && !t.completed
+                  ? { ...t, completed: true, completedAt }
+                  : t,
+              )
+            : prev.todos;
+
+        return {
+          ...prev,
+          updatedAt: Date.now(),
+          todos: nextTodos,
+          focusMinutesByDate: {
+            ...currentMap,
+            [today]: nextMinutes,
+          },
+          focusSessions: [newLog, ...existingSessions],
+        };
+      });
+
+      if (shouldCompleteTodo && targetTodo?.googleEventId && targetTodo.dueDate) {
+        void syncTodoToGoogle({ ...targetTodo, completed: true, completedAt });
+      }
+
+      return {
+        recorded: true,
+        minutes,
+        completedTodo: shouldCompleteTodo,
+      };
+    },
+    [syncTodoToGoogle],
+  );
+
   const toggleTheme = useCallback(() => {
     setData((prev) => ({
       ...prev,
@@ -789,6 +996,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast],
   );
 
+  const clearSampleData = useCallback(() => {
+    const sampleHabitIds = new Set(
+      dataRef.current.habits.filter((h) => h.isSample).map((h) => h.id),
+    );
+    setData((prev) => {
+      const nextLogs: Record<string, string[]> = {};
+      for (const [dateKey, ids] of Object.entries(prev.habitLogs)) {
+        const filtered = ids.filter((id) => !sampleHabitIds.has(id));
+        if (filtered.length > 0) nextLogs[dateKey] = filtered;
+      }
+      return {
+        ...prev,
+        updatedAt: Date.now(),
+        todos: prev.todos.filter((t) => !t.isSample),
+        habits: prev.habits.filter((h) => !h.isSample),
+        habitLogs: nextLogs,
+      };
+    });
+    showToast('예시 데이터를 깔끔하게 정리했어요.');
+  }, [showToast]);
+
   const resetDemoData = useCallback(() => {
     const seed = createSeedData();
     setData(seed);
@@ -807,15 +1035,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleTodo,
         moveTodoQuadrant,
         rescheduleTodo,
+        archiveOverdueTodo,
+        restoreArchivedDueDate,
         addHabit,
         updateHabit,
         deleteHabit,
         toggleHabitLog,
         logFocusMinutes,
+        logFocusSession,
         toggleTheme,
         toggleHideCompleted,
         exportData,
         importData,
+        clearSampleData,
         resetDemoData,
         googleClientId,
         setGoogleClientId,

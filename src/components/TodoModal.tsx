@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { RotateCcw, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem } from '../types';
+import { TodoItem, TodoQuadrant } from '../types';
+import { formatShortDate } from '../utils/date';
+import { QuadrantChips } from './QuadrantChips';
 
 interface TodoModalProps {
   open: boolean;
   todo?: TodoItem | null;
-  defaultQuadrant?: QuadrantId;
+  defaultQuadrant?: TodoQuadrant;
   defaultDueDate?: string;
   onClose: () => void;
 }
@@ -14,14 +16,14 @@ interface TodoModalProps {
 export function TodoModal({
   open,
   todo,
-  defaultQuadrant = 'q1',
+  defaultQuadrant = 'unassigned',
   defaultDueDate = '',
   onClose,
 }: TodoModalProps) {
-  const { addTodo, updateTodo, deleteTodo } = useApp();
+  const { addTodo, updateTodo, deleteTodo, restoreArchivedDueDate } = useApp();
   const [title, setTitle] = useState('');
   const [memo, setMemo] = useState('');
-  const [quadrant, setQuadrant] = useState<QuadrantId>(defaultQuadrant);
+  const [quadrant, setQuadrant] = useState<TodoQuadrant>(defaultQuadrant);
   const [dueDate, setDueDate] = useState(defaultDueDate);
   const [dueTime, setDueTime] = useState('');
 
@@ -78,11 +80,11 @@ export function TodoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-5 dark:border-zinc-800 dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -114,35 +116,31 @@ export function TodoModal({
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-              아이젠하워 사분면
+              우선순위 선택 (안 고르면 미정으로 보관)
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              {QUADRANT_ORDER.map((qid) => {
-                const meta = QUADRANT_META[qid];
-                const selected = quadrant === qid;
-                return (
-                  <button
-                    key={qid}
-                    type="button"
-                    onClick={() => setQuadrant(qid)}
-                    className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
-                      selected
-                        ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500 dark:border-indigo-400 dark:bg-indigo-950/40 dark:ring-indigo-400'
-                        : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-xs font-semibold">
-                      <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
-                      {meta.code} · {meta.title}
-                    </span>
-                    <span className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {meta.subtitle}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/50">
+              <QuadrantChips value={quadrant} onChange={setQuadrant} />
             </div>
           </div>
+
+          {todo?.archivedDueDate && !dueDate && (
+            <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950">
+              <span className="text-zinc-600 dark:text-zinc-400">
+                보관 전 원래 기한: <strong>{formatShortDate(todo.archivedDueDate)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  restoreArchivedDueDate(todo.id);
+                  setDueDate(todo.archivedDueDate ?? '');
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                <RotateCcw className="h-3 w-3" />
+                복원
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -220,4 +218,3 @@ export function TodoModal({
     </div>
   );
 }
-

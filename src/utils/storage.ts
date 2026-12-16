@@ -1,4 +1,12 @@
-import { AppData, HabitItem, HabitLogs, TodoItem } from '../types';
+import {
+  AppData,
+  FocusSessionLog,
+  HabitItem,
+  HabitLogs,
+  TODO_QUADRANT_ORDER,
+  TodoItem,
+  TodoQuadrant,
+} from '../types';
 import { addDays, getTodayKey, isHabitScheduledOn } from './date';
 
 export const STORAGE_KEY = 'focus-matrix-app-v1';
@@ -18,6 +26,7 @@ export function createSeedData(): AppData {
       dueTime: '14:00',
       completed: false,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'todo-seed-2',
@@ -28,6 +37,7 @@ export function createSeedData(): AppData {
       dueTime: '10:00',
       completed: false,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'todo-seed-3',
@@ -37,6 +47,7 @@ export function createSeedData(): AppData {
       dueTime: '17:30',
       completed: false,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'todo-seed-4',
@@ -45,6 +56,7 @@ export function createSeedData(): AppData {
       dueDate: addDays(today, 4),
       completed: false,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'todo-seed-5',
@@ -53,6 +65,7 @@ export function createSeedData(): AppData {
       quadrant: 'q2',
       completed: false,
       createdAt: nowIso,
+      isSample: true,
     },
   ];
 
@@ -64,6 +77,7 @@ export function createSeedData(): AppData {
       frequency: 'daily',
       weeklyTarget: 7,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'habit-seed-2',
@@ -72,6 +86,7 @@ export function createSeedData(): AppData {
       frequency: 'weekly_target',
       weeklyTarget: 5,
       createdAt: nowIso,
+      isSample: true,
     },
     {
       id: 'habit-seed-3',
@@ -80,6 +95,7 @@ export function createSeedData(): AppData {
       frequency: 'daily',
       weeklyTarget: 7,
       createdAt: nowIso,
+      isSample: true,
     },
   ];
 
@@ -107,6 +123,7 @@ export function createSeedData(): AppData {
     habits,
     habitLogs,
     focusMinutesByDate: {},
+    focusSessions: [],
     settings: {
       theme: 'light',
       hideCompleted: false,
@@ -114,34 +131,99 @@ export function createSeedData(): AppData {
   };
 }
 
+export function normalizeTodo(raw: Partial<TodoItem>): TodoItem {
+  const id = typeof raw.id === 'string' && raw.id ? raw.id : `todo-${Date.now().toString(36)}`;
+  const validQuadrant: TodoQuadrant =
+    raw.quadrant && TODO_QUADRANT_ORDER.includes(raw.quadrant as TodoQuadrant)
+      ? (raw.quadrant as TodoQuadrant)
+      : 'unassigned';
+  const inferredSample =
+    typeof raw.isSample === 'boolean' ? raw.isSample : id.startsWith('todo-seed-');
+
+  return {
+    id,
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : '제목 없는 할일',
+    memo: typeof raw.memo === 'string' && raw.memo.trim() ? raw.memo : undefined,
+    quadrant: validQuadrant,
+    dueDate: typeof raw.dueDate === 'string' && raw.dueDate ? raw.dueDate : undefined,
+    archivedDueDate:
+      typeof raw.archivedDueDate === 'string' && raw.archivedDueDate
+        ? raw.archivedDueDate
+        : undefined,
+    dueTime: typeof raw.dueTime === 'string' && raw.dueTime ? raw.dueTime : undefined,
+    googleEventId:
+      typeof raw.googleEventId === 'string' && raw.googleEventId ? raw.googleEventId : undefined,
+    completed: Boolean(raw.completed),
+    completedAt: typeof raw.completedAt === 'string' ? raw.completedAt : undefined,
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString(),
+    isSample: inferredSample || undefined,
+  };
+}
+
 export function normalizeHabit(raw: Partial<HabitItem> & { frequency?: string }): HabitItem {
+  const id = raw.id || `habit-${Date.now().toString(36)}`;
   const isDaily = raw.frequency === 'daily';
   const legacyCount = Array.isArray(raw.weekdays) ? raw.weekdays.length : 3;
   const target = isDaily
     ? 7
     : Math.min(6, Math.max(1, typeof raw.weeklyTarget === 'number' ? raw.weeklyTarget : legacyCount));
+  const inferredSample =
+    typeof raw.isSample === 'boolean' ? raw.isSample : id.startsWith('habit-seed-');
 
   return {
-    id: raw.id || `habit-${Date.now().toString(36)}`,
+    id,
     title: raw.title || '이름 없는 습관',
     color: raw.color || '#10b981',
     frequency: isDaily ? 'daily' : 'weekly_target',
     weeklyTarget: target,
     createdAt: raw.createdAt || new Date().toISOString(),
+    isSample: inferredSample || undefined,
   };
+}
+
+export function normalizeFocusSessions(raw: unknown): FocusSessionLog[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: FocusSessionLog[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<FocusSessionLog>;
+    if (typeof rec.id !== 'string' || !rec.id || seen.has(rec.id)) continue;
+    if (typeof rec.dateKey !== 'string' || !rec.dateKey) continue;
+    const minutes = typeof rec.minutes === 'number' && Number.isFinite(rec.minutes) ? Math.floor(rec.minutes) : 0;
+    if (minutes < 1) continue;
+    seen.add(rec.id);
+    result.push({
+      id: rec.id,
+      dateKey: rec.dateKey,
+      minutes,
+      elapsedSeconds:
+        typeof rec.elapsedSeconds === 'number' && Number.isFinite(rec.elapsedSeconds)
+          ? Math.max(60, Math.floor(rec.elapsedSeconds))
+          : minutes * 60,
+      todoId: typeof rec.todoId === 'string' && rec.todoId ? rec.todoId : undefined,
+      outcome: rec.outcome === 'completed' ? 'completed' : 'incomplete',
+      completedAt:
+        typeof rec.completedAt === 'string' && rec.completedAt
+          ? rec.completedAt
+          : new Date().toISOString(),
+    });
+  }
+  return result;
 }
 
 export function normalizeAppData(parsed: Partial<AppData>): AppData {
   return {
     version: 1,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
-    todos: Array.isArray(parsed.todos) ? parsed.todos : [],
+    todos: Array.isArray(parsed.todos) ? parsed.todos.map(normalizeTodo) : [],
     habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
     focusMinutesByDate:
       parsed.focusMinutesByDate && typeof parsed.focusMinutesByDate === 'object'
         ? parsed.focusMinutesByDate
         : {},
+    focusSessions: normalizeFocusSessions(parsed.focusSessions),
     settings: {
       theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light',
       hideCompleted: Boolean(parsed.settings?.hideCompleted),
