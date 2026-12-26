@@ -9,6 +9,7 @@ import {
   DriveAuthExpiredError,
   consumeDriveRedirectTokenFromHash,
   consumeServerAuthQueryParams,
+  consumeSyncKeyFromUrl,
   downloadBackupFromDrive,
   fetchServerGoogleToken,
   loadGisScript,
@@ -32,9 +33,11 @@ import {
   exportAppData,
   loadAppData,
   loadGoogleClientId,
+  loadSyncKey,
   parseImportedData,
   saveAppData,
   saveGoogleClientId,
+  saveSyncKey,
 } from '../utils/storage';
 
 interface AddTodoInput {
@@ -84,6 +87,9 @@ interface AppContextValue {
   resetDemoData: () => void;
   googleClientId: string;
   setGoogleClientId: (clientId: string) => void;
+  syncKey: string;
+  authMode: 'sync_key' | 'cookie' | 'client' | null;
+  connectWithSyncKey: (key: string) => Promise<boolean>;
   driveStatus: DriveSyncStatus;
   driveLastSyncedAt: string | null;
   driveError: string | null;
@@ -123,15 +129,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toastTimerRef = useRef<number | null>(null);
 
   const [googleClientId, setGoogleClientIdState] = useState<string>(() => loadGoogleClientId());
+  const [syncKey, setSyncKeyState] = useState<string>(() => loadSyncKey());
+  const [authMode, setAuthMode] = useState<'sync_key' | 'cookie' | 'client' | null>(null);
   const [driveStatus, setDriveStatus] = useState<DriveSyncStatus>('disconnected');
   const [driveLastSyncedAt, setDriveLastSyncedAt] = useState<string | null>(null);
   const [driveError, setDriveError] = useState<string | null>(null);
 
+  const syncKeyRef = useRef<string>(syncKey);
+  syncKeyRef.current = syncKey;
+  const authModeRef = useRef<'sync_key' | 'cookie' | 'client' | null>(authMode);
+  authModeRef.current = authMode;
   const driveTokenRef = useRef<string | null>(null);
   const driveFileIdRef = useRef<string | null>(null);
   const usingServerAuthRef = useRef<boolean>(false);
   const tokenRefreshTimerRef = useRef<number | null>(null);
   const skipNextAutoUploadRef = useRef<boolean>(false);
+  const lastUploadedAtRef = useRef<number>(data.updatedAt);
+  const lastPullCheckRef = useRef<number>(0);
+  const isPullingRef = useRef<boolean>(false);
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
 
@@ -180,7 +195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const refreshDelayMs = Math.max(60_000, (expiresInSeconds - 180) * 1000);
     tokenRefreshTimerRef.current = window.setTimeout(async () => {
       if (!usingServerAuthRef.current) return;
-      const res = await fetchServerGoogleToken();
+      const res = await fetchServerGoogleToken(syncKeyRef.current);
       if (res.connected && res.accessToken) {
         driveTokenRef.current = res.accessToken;
         scheduleSilentServerRefresh(res.expiresIn);
@@ -188,7 +203,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         usingServerAuthRef.current = false;
         driveTokenRef.current = null;
         setDriveStatus('expired');
-        setDriveError('Google 영구 연결이 만료되었습니다. 다시 연결해 주세요.');
+        setDriveError(
+          res.mode === 'sync_key'
+            ? '서버 고정 GOOGLE_REFRESH_TOKEN이 만료되었습니다. 새 토큰을 발급해 Vercel 환경변수를 갱신해 주세요.'
+            : 'Google 영구 연결이 만료되었습니다. 다시 연결해 주세요.',
+        );
       }
     }, refreshDelayMs);
   }, []);
@@ -197,7 +216,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (err: unknown): Promise<boolean> => {
       if (err instanceof DriveAuthExpiredError) {
         if (usingServerAuthRef.current) {
-          const refreshed = await fetchServerGoogleToken();
+          const refreshed = await fetchServerGoogleToken(syncKeyRef.current);
           if (refreshed.connected && refreshed.accessToken) {
             driveTokenRef.current = refreshed.accessToken;
             scheduleSilentServerRefresh(refreshed.expiresIn);
@@ -229,20 +248,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const timer = window.setTimeout(async () => {
       const token = driveTokenRef.current;
       if (!token) return;
+      const snapshot = dataRef.current;
       try {
         setDriveStatus('syncing');
-        const result = await uploadBackupToDrive(token, dataRef.current, driveFileIdRef.current);
+        const result = await uploadBackupToDrive(token, snapshot, driveFileIdRef.current);
         driveFileIdRef.current = result.fileId;
+        lastUploadedAtRef.current = Math.max(lastUploadedAtRef.current, snapshot.updatedAt);
         setDriveStatus('synced');
         setDriveLastSyncedAt(formatSyncTime());
         setDriveError(null);
       } catch (err) {
         handleDriveFailure(err);
       }
-    }, 2200);
+    }, 600);
 
     return () => window.clearTimeout(timer);
   }, [data.updatedAt, driveStatus, handleDriveFailure]);
+
+  // Flush pending upload immediately when tab/WebView hides or closes (important for quick watch/Muse adds)
+  useEffect(() => {
+    const flushPendingUpload = () => {
+      const token = driveTokenRef.current;
+      const snapshot = dataRef.current;
+      if (!token || snapshot.updatedAt === 0) return;
+      if (snapshot.updatedAt <= lastUploadedAtRef.current) return;
+      lastUploadedAtRef.current = snapshot.updatedAt;
+      void uploadBackupToDrive(token, snapshot, driveFileIdRef.current, { keepalive: true }).catch(
+        () => {},
+      );
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingUpload();
+      }
+    };
+
+    window.addEventListener('pagehide', flushPendingUpload);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingUpload);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const refreshGoogleCalendar = useCallback(
     async (startDateKey: string, endDateKey: string) => {
@@ -360,24 +408,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setDriveStatus('syncing');
       setCalendarSyncError(null);
 
-      let latestData = dataRef.current;
+      const initialUpdatedAt = dataRef.current.updatedAt;
       const remote = await downloadBackupFromDrive(token);
+      let latestData = dataRef.current;
+
       if (remote) {
         driveFileIdRef.current = remote.fileId;
-        if (latestData.updatedAt === 0 || remote.data.updatedAt > latestData.updatedAt) {
+        if (initialUpdatedAt === 0 && latestData.updatedAt > 0) {
+          // User added items on a fresh session (e.g. Muse) before initial Drive download finished:
+          // merge newly created non-sample items into remote data instead of overwriting either side.
+          const remoteTodoIds = new Set(remote.data.todos.map((t) => t.id));
+          const newLocalTodos = latestData.todos.filter(
+            (t) => !t.isSample && !remoteTodoIds.has(t.id),
+          );
+          const remoteHabitIds = new Set(remote.data.habits.map((h) => h.id));
+          const newLocalHabits = latestData.habits.filter(
+            (h) => !h.isSample && !remoteHabitIds.has(h.id),
+          );
+          const merged: AppData = {
+            ...remote.data,
+            updatedAt: Date.now(),
+            todos: [...newLocalTodos, ...remote.data.todos],
+            habits: [...remote.data.habits, ...newLocalHabits],
+          };
+          skipNextAutoUploadRef.current = true;
+          latestData = merged;
+          setData(merged);
+          const uploaded = await uploadBackupToDrive(token, merged, driveFileIdRef.current);
+          driveFileIdRef.current = uploaded.fileId;
+          lastUploadedAtRef.current = merged.updatedAt;
+          setDriveStatus('synced');
+          setDriveLastSyncedAt(formatSyncTime());
+          if (!silent) showToast('구글 드라이브 데이터와 새로 추가한 항목을 병합했어요.');
+        } else if (latestData.updatedAt === 0 || remote.data.updatedAt > latestData.updatedAt) {
           skipNextAutoUploadRef.current = true;
           latestData = remote.data;
+          lastUploadedAtRef.current = remote.data.updatedAt;
           setData(remote.data);
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
-          showToast('구글 드라이브 백업 복원 및 캘린더 연동이 완료됐어요.');
+          if (!silent) showToast('구글 드라이브 백업 복원 및 캘린더 연동이 완료됐어요.');
         } else if (latestData.updatedAt > remote.data.updatedAt) {
           const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
           driveFileIdRef.current = uploaded.fileId;
+          lastUploadedAtRef.current = latestData.updatedAt;
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
           if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
         } else {
+          lastUploadedAtRef.current = latestData.updatedAt;
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
           if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
@@ -385,10 +464,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
         driveFileIdRef.current = uploaded.fileId;
+        lastUploadedAtRef.current = latestData.updatedAt;
         setDriveStatus('synced');
         setDriveLastSyncedAt(formatSyncTime());
         if (!silent) showToast('구글 드라이브 및 캘린더 양방향 연동이 켜졌어요.');
       }
+
+      lastPullCheckRef.current = Date.now();
 
       const unlinkedDated = latestData.todos.filter((t) => t.dueDate && !t.googleEventId && !t.completed);
       for (const todo of unlinkedDated) {
@@ -405,8 +487,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshGoogleCalendar, showToast, syncTodoToGoogle],
   );
 
-  // Restore session on mount: server cookie refresh token (permanent) OR hash token (redirect fallback)
+  // Pull latest Drive backup when returning to an already-open tab (e.g. Chrome/MacBook after adding via Muse)
   useEffect(() => {
+    const pullIfRemoteNewer = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const token = driveTokenRef.current;
+      if (!token || isPullingRef.current) return;
+      if (Date.now() - lastPullCheckRef.current < 15_000) return;
+      if (dataRef.current.updatedAt > lastUploadedAtRef.current) return;
+
+      isPullingRef.current = true;
+      lastPullCheckRef.current = Date.now();
+      try {
+        const remote = await downloadBackupFromDrive(token);
+        if (remote) {
+          driveFileIdRef.current = remote.fileId;
+          if (remote.data.updatedAt > dataRef.current.updatedAt) {
+            skipNextAutoUploadRef.current = true;
+            lastUploadedAtRef.current = remote.data.updatedAt;
+            setData(remote.data);
+            setDriveLastSyncedAt(formatSyncTime());
+            if (lastCalendarRangeRef.current) {
+              void refreshGoogleCalendar(
+                lastCalendarRangeRef.current.start,
+                lastCalendarRangeRef.current.end,
+              );
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          await handleDriveFailure(err);
+        }
+      } finally {
+        isPullingRef.current = false;
+      }
+    };
+
+    const onFocus = () => {
+      void pullIfRemoteNewer();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pullIfRemoteNewer();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [handleDriveFailure, refreshGoogleCalendar]);
+
+  // Restore session on mount: URL/saved sync key, server cookie refresh token (permanent), OR hash token (redirect fallback)
+  useEffect(() => {
+    const urlSyncKey = consumeSyncKeyFromUrl();
+    if (urlSyncKey) {
+      saveSyncKey(urlSyncKey);
+      syncKeyRef.current = urlSyncKey;
+      setSyncKeyState(urlSyncKey);
+    }
+
     const serverQuery = consumeServerAuthQueryParams();
     if (serverQuery?.error) {
       setDriveStatus('error');
@@ -418,6 +561,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (redirectResult) {
       if (redirectResult.accessToken) {
         setDriveError(null);
+        setAuthMode('client');
         completeDriveConnection(redirectResult.accessToken).catch((err) => {
           driveTokenRef.current = null;
           void handleDriveFailure(err);
@@ -431,21 +575,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     let cancelled = false;
     void (async () => {
-      const serverRes = await fetchServerGoogleToken();
+      const serverRes = await fetchServerGoogleToken(syncKeyRef.current);
       if (cancelled) return;
       if (serverRes.connected && serverRes.accessToken) {
         usingServerAuthRef.current = true;
+        setAuthMode(serverRes.mode || 'cookie');
         scheduleSilentServerRefresh(serverRes.expiresIn);
         try {
           await completeDriveConnection(serverRes.accessToken, {
-            silent: !serverQuery?.justConnected,
+            silent: !serverQuery?.justConnected && !urlSyncKey,
           });
         } catch (err) {
           if (!cancelled) void handleDriveFailure(err);
         }
+      } else if (serverRes.invalidSyncKey) {
+        setDriveStatus('error');
+        setDriveError(
+          serverRes.serverSyncConfigured === false
+            ? 'Vercel 환경변수에 GOOGLE_REFRESH_TOKEN과 APP_SYNC_KEY를 먼저 등록하고 재배포해 주세요.'
+            : '전용 연동 키(?key=...)가 서버의 APP_SYNC_KEY와 일치하지 않습니다.',
+        );
       } else if (serverRes.expired) {
         setDriveStatus('expired');
-        setDriveError('Google 세션이 만료되었습니다. 다시 연결해 주세요.');
+        setDriveError(
+          serverRes.mode === 'sync_key'
+            ? '서버 고정 GOOGLE_REFRESH_TOKEN이 만료되었습니다. 새 토큰을 발급해 Vercel 환경변수를 갱신해 주세요.'
+            : 'Google 세션이 만료되었습니다. 다시 연결해 주세요.',
+        );
       }
     })();
 
@@ -457,6 +613,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [completeDriveConnection, handleDriveFailure, scheduleSilentServerRefresh]);
 
+  const connectWithSyncKey = useCallback(
+    async (rawKey: string): Promise<boolean> => {
+      const trimmed = rawKey.trim();
+      if (!trimmed) {
+        setDriveError('전용 연동 키(APP_SYNC_KEY)를 입력해 주세요.');
+        return false;
+      }
+      setDriveError(null);
+      setDriveStatus('connecting');
+      const serverRes = await fetchServerGoogleToken(trimmed);
+      if (serverRes.connected && serverRes.accessToken) {
+        saveSyncKey(trimmed);
+        syncKeyRef.current = trimmed;
+        setSyncKeyState(trimmed);
+        usingServerAuthRef.current = true;
+        setAuthMode(serverRes.mode || 'sync_key');
+        scheduleSilentServerRefresh(serverRes.expiresIn);
+        try {
+          await completeDriveConnection(serverRes.accessToken);
+          return true;
+        } catch (err) {
+          void handleDriveFailure(err);
+          return false;
+        }
+      }
+      if (serverRes.invalidSyncKey) {
+        setDriveStatus('error');
+        setDriveError(
+          serverRes.serverSyncConfigured === false
+            ? 'Vercel 환경변수에 GOOGLE_REFRESH_TOKEN과 APP_SYNC_KEY를 먼저 등록하고 재배포해 주세요.'
+            : '전용 연동 키가 서버의 APP_SYNC_KEY와 일치하지 않습니다.',
+        );
+        return false;
+      }
+      if (serverRes.expired) {
+        setDriveStatus('expired');
+        setDriveError(
+          '서버 고정 GOOGLE_REFRESH_TOKEN이 만료되었습니다. 새 토큰을 발급해 Vercel 환경변수를 갱신해 주세요.',
+        );
+        return false;
+      }
+      setDriveStatus('error');
+      setDriveError('서버 전용 키 연동에 실패했습니다. Vercel 환경변수 설정을 확인해 주세요.');
+      return false;
+    },
+    [completeDriveConnection, handleDriveFailure, scheduleSilentServerRefresh],
+  );
+
   const connectGoogleDrive = useCallback(async () => {
     setDriveError(null);
     setDriveStatus('connecting');
@@ -464,6 +668,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const tokenPromise = requestDriveAccessToken(googleClientId, 'select_account');
       const token = await tokenPromise;
       usingServerAuthRef.current = false;
+      setAuthMode('client');
       await completeDriveConnection(token);
     } catch (err) {
       driveTokenRef.current = null;
@@ -490,13 +695,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(tokenRefreshTimerRef.current);
       tokenRefreshTimerRef.current = null;
     }
-    if (driveTokenRef.current) {
+    // Only revoke client-only tokens; never revoke shared server GOOGLE_REFRESH_TOKEN
+    if (driveTokenRef.current && authModeRef.current === 'client') {
       revokeDriveToken(driveTokenRef.current);
     }
     if (usingServerAuthRef.current) {
       void logoutServerGoogle();
       usingServerAuthRef.current = false;
     }
+    saveSyncKey('');
+    syncKeyRef.current = '';
+    setSyncKeyState('');
+    setAuthMode(null);
     driveTokenRef.current = null;
     driveFileIdRef.current = null;
     setDriveStatus('disconnected');
@@ -515,8 +725,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDriveStatus('syncing');
     setDriveError(null);
     try {
-      const uploaded = await uploadBackupToDrive(token, dataRef.current, driveFileIdRef.current);
+      const snapshot = dataRef.current;
+      const uploaded = await uploadBackupToDrive(token, snapshot, driveFileIdRef.current);
       driveFileIdRef.current = uploaded.fileId;
+      lastUploadedAtRef.current = Math.max(lastUploadedAtRef.current, snapshot.updatedAt);
       setDriveStatus('synced');
       setDriveLastSyncedAt(formatSyncTime());
       showToast('구글 드라이브에 지금 백업했어요.');
@@ -542,6 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       driveFileIdRef.current = remote.fileId;
       skipNextAutoUploadRef.current = true;
+      lastUploadedAtRef.current = remote.data.updatedAt;
       setData(remote.data);
       setDriveStatus('synced');
       setDriveLastSyncedAt(formatSyncTime());
@@ -907,6 +1120,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetDemoData,
         googleClientId,
         setGoogleClientId,
+        syncKey,
+        authMode,
+        connectWithSyncKey,
         driveStatus,
         driveLastSyncedAt,
         driveError,

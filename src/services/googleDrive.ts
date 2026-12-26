@@ -201,18 +201,61 @@ export interface ServerTokenResult {
   expired?: boolean;
   missingEnv?: boolean;
   serverUnavailable?: boolean;
+  invalidSyncKey?: boolean;
+  serverSyncConfigured?: boolean;
+  mode?: 'sync_key' | 'cookie';
+}
+
+export function consumeSyncKeyFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const queryKey = searchParams.get('key')?.trim();
+  if (queryKey) {
+    searchParams.delete('key');
+    const nextQuery = searchParams.toString();
+    const nextUrl =
+      window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+    window.history.replaceState(null, '', nextUrl);
+    return queryKey;
+  }
+
+  const hash = window.location.hash;
+  if (hash && hash.length > 1) {
+    const hashParams = new URLSearchParams(hash.slice(1));
+    if (hashParams.get('state') !== OAUTH_REDIRECT_STATE) {
+      const hashKey = hashParams.get('key')?.trim();
+      if (hashKey) {
+        hashParams.delete('key');
+        const nextHash = hashParams.toString();
+        const nextUrl =
+          window.location.pathname + window.location.search + (nextHash ? `#${nextHash}` : '');
+        window.history.replaceState(null, '', nextUrl);
+        return hashKey;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function startServerGoogleLogin(): void {
   window.location.assign('/api/auth/login');
 }
 
-export async function fetchServerGoogleToken(): Promise<ServerTokenResult> {
+export async function fetchServerGoogleToken(syncKey?: string): Promise<ServerTokenResult> {
   try {
+    const headers: Record<string, string> = {};
+    const trimmedKey = syncKey?.trim();
+    if (trimmedKey) {
+      headers['x-sync-key'] = trimmedKey;
+    }
+
     const res = await fetch('/api/auth/token', {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',
+      headers,
     });
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok || !contentType.includes('application/json')) {
@@ -224,6 +267,9 @@ export async function fetchServerGoogleToken(): Promise<ServerTokenResult> {
       expires_in?: number;
       expired?: boolean;
       missingEnv?: boolean;
+      invalidSyncKey?: boolean;
+      serverSyncConfigured?: boolean;
+      mode?: 'sync_key' | 'cookie';
     };
     return {
       connected: Boolean(json.connected && json.access_token),
@@ -231,9 +277,62 @@ export async function fetchServerGoogleToken(): Promise<ServerTokenResult> {
       expiresIn: json.expires_in,
       expired: json.expired,
       missingEnv: json.missingEnv,
+      invalidSyncKey: json.invalidSyncKey,
+      serverSyncConfigured: json.serverSyncConfigured,
+      mode: json.mode,
     };
   } catch {
     return { connected: false, serverUnavailable: true };
+  }
+}
+
+export async function fetchServerSetupRefreshToken(syncKey?: string): Promise<{
+  ok: boolean;
+  refreshToken?: string;
+  serverSyncConfigured?: boolean;
+  error?: string;
+}> {
+  try {
+    const headers: Record<string, string> = {};
+    const trimmedKey = syncKey?.trim();
+    if (trimmedKey) {
+      headers['x-sync-key'] = trimmedKey;
+    }
+    const res = await fetch('/api/auth/setup-token', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Vercel 배포 환경에서만 서버 토큰을 발급할 수 있습니다.' };
+    }
+    const json = (await res.json()) as {
+      ok?: boolean;
+      refreshToken?: string;
+      serverSyncConfigured?: boolean;
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.refreshToken) {
+      if (json.error === 'not_authenticated') {
+        return {
+          ok: false,
+          error: '먼저 [Google 영구 자동 연동]으로 로그인한 뒤 다시 눌러주세요.',
+        };
+      }
+      return {
+        ok: false,
+        error: json.error || '서버 토큰을 불러오지 못했습니다.',
+      };
+    }
+    return {
+      ok: true,
+      refreshToken: json.refreshToken,
+      serverSyncConfigured: json.serverSyncConfigured,
+    };
+  } catch {
+    return { ok: false, error: '네트워크 오류로 서버 토큰을 불러오지 못했습니다.' };
   }
 }
 
@@ -334,8 +433,10 @@ export async function uploadBackupToDrive(
   accessToken: string,
   data: AppData,
   existingFileId?: string | null,
+  options?: { keepalive?: boolean },
 ): Promise<{ fileId: string; modifiedTime?: string }> {
   const content = JSON.stringify(data, null, 2);
+  const useKeepalive = Boolean(options?.keepalive && content.length < 55_000);
 
   if (existingFileId) {
     const res = await fetch(
@@ -347,6 +448,7 @@ export async function uploadBackupToDrive(
           'Content-Type': 'application/json',
         },
         body: content,
+        keepalive: useKeepalive,
       },
     );
     if (res.status === 401) throw new DriveAuthExpiredError();

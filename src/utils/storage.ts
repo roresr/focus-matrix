@@ -10,6 +10,7 @@ import { addDays, getTodayKey, isHabitScheduledOn } from './date';
 
 export const STORAGE_KEY = 'focus-matrix-app-v1';
 export const GOOGLE_CLIENT_ID_KEY = 'focus-matrix-gdrive-client-id';
+export const SYNC_KEY_STORAGE_KEY = 'focus-matrix-sync-key';
 
 export function createSeedData(): AppData {
   const today = getTodayKey();
@@ -259,6 +260,27 @@ export function saveGoogleClientId(clientId: string): void {
       localStorage.setItem(GOOGLE_CLIENT_ID_KEY, trimmed);
     } else {
       localStorage.removeItem(GOOGLE_CLIENT_ID_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function loadSyncKey(): string {
+  try {
+    return (localStorage.getItem(SYNC_KEY_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveSyncKey(syncKey: string): void {
+  try {
+    const trimmed = syncKey.trim();
+    if (trimmed) {
+      localStorage.setItem(SYNC_KEY_STORAGE_KEY, trimmed);
+    } else {
+      localStorage.removeItem(SYNC_KEY_STORAGE_KEY);
     }
   } catch {
     // ignore

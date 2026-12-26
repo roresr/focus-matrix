@@ -4,6 +4,21 @@ export const GOOGLE_SCOPES =
   'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
 export const REFRESH_COOKIE = 'fm_google_rt';
 export const STATE_COOKIE = 'fm_oauth_state';
+export const SYNC_KEY_COOKIE = 'fm_sync_key';
+
+export function getServerSyncConfig() {
+  const syncKey = (process.env.APP_SYNC_KEY || '').trim();
+  const refreshToken = (process.env.GOOGLE_REFRESH_TOKEN || '').trim();
+  return { syncKey, refreshToken };
+}
+
+export function isValidSyncKey(candidate, expected) {
+  if (!candidate || !expected || typeof candidate !== 'string') return false;
+  const a = Buffer.from(candidate.trim(), 'utf8');
+  const b = Buffer.from(expected.trim(), 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export function getOrigin(req) {
   const protoHeader = req.headers['x-forwarded-proto'];
