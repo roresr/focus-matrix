@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Check, Flame, Pencil, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Flame, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { HabitItem, WEEKDAY_LABELS } from '../types';
 import {
@@ -21,10 +21,136 @@ interface HabitsViewProps {
 }
 
 export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
-  const { data, toggleHabitLog } = useApp();
+  const { data, toggleHabitLog, updateHabit, deleteHabits, showToast } = useApp();
   const today = getTodayKey();
   const weekDates = useMemo(() => getWeekDates(today), [today]);
   const [selectedHabitFilter, setSelectedHabitFilter] = useState<string>('all');
+
+  // Inline rename state
+  const [editingHabitId, setEditingHabitId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Long-press multi-select state
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (editingHabitId) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }
+  }, [editingHabitId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && selectionMode) {
+        setSelectionMode(false);
+        setCheckedIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, [selectionMode]);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setCheckedIds([]);
+  };
+
+  const toggleCheckedId = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      if (next.length === 0) {
+        setSelectionMode(false);
+      }
+      return next;
+    });
+  };
+
+  const startInlineRename = (habit: HabitItem) => {
+    if (selectionMode) return;
+    setEditingHabitId(habit.id);
+    setEditingTitle(habit.title);
+  };
+
+  const commitInlineRename = (habit: HabitItem) => {
+    const trimmed = editingTitle.trim();
+    setEditingHabitId(null);
+    if (!trimmed || trimmed === habit.title) return;
+    updateHabit(habit.id, { title: trimmed });
+    showToast('습관 이름을 변경했어요.');
+  };
+
+  const cancelInlineRename = () => {
+    setEditingHabitId(null);
+    setEditingTitle('');
+  };
+
+  const handleRowPointerDown = (habitId: string, e: React.PointerEvent<HTMLDivElement>) => {
+    if (selectionMode || editingHabitId === habitId) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input') || target.closest('[data-no-longpress="true"]')) return;
+
+    clearLongPressTimer();
+    pressOriginRef.current = { x: e.clientX, y: e.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      suppressNextClickRef.current = true;
+      setEditingHabitId(null);
+      setSelectionMode(true);
+      setCheckedIds([habitId]);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(15);
+      }
+    }, 450);
+  };
+
+  const handleRowPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const origin = pressOriginRef.current;
+    if (!origin) return;
+    const dx = Math.abs(e.clientX - origin.x);
+    const dy = Math.abs(e.clientY - origin.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleToggleSelectAll = () => {
+    const allIds = data.habits.map((h) => h.id);
+    const allSelected = allIds.length > 0 && allIds.every((id) => checkedIds.includes(id));
+    if (allSelected) {
+      exitSelectionMode();
+    } else {
+      setCheckedIds(allIds);
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    if (checkedIds.length === 0) return;
+    if (selectedHabitFilter !== 'all' && checkedIds.includes(selectedHabitFilter)) {
+      setSelectedHabitFilter('all');
+    }
+    deleteHabits(checkedIds);
+    exitSelectionMode();
+  };
 
   const heatmapWeeks = useMemo(() => {
     const currentWeekStart = weekDates[0];
@@ -112,10 +238,52 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
       </div>
 
       <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">이번 주 체크 보드</h3>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">이번 주 체크 보드</h3>
+            <p className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+              이름을 눌러 바로 수정 · 길게 눌러 선택 삭제
+            </p>
+          </div>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">일 ~ 토</span>
         </div>
+
+        {selectionMode && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/50">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                {checkedIds.length}개 선택
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleSelectAll}
+                className="rounded-lg px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+              >
+                {data.habits.length > 0 && data.habits.every((h) => checkedIds.includes(h.id))
+                  ? '전체 해제'
+                  : '전체 선택'}
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={exitSelectionMode}
+                className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-white/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={checkedIds.length === 0}
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                삭제
+              </button>
+            </div>
+          </div>
+        )}
 
         {data.habits.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-200 p-8 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
@@ -158,19 +326,93 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                   const streak = getHabitStreak(habit, data.habitLogs, today);
                   const monthStats = getHabitRate(habit, data.habitLogs, 30, today);
                   const weekProgress = getHabitWeeklyProgress(habit, data.habitLogs, today);
+                  const isChecked = selectionMode && checkedIds.includes(habit.id);
+                  const isRenaming = editingHabitId === habit.id;
 
                   return (
                     <div
                       key={habit.id}
-                      className="grid grid-cols-[1fr_repeat(7,44px)_88px] items-center gap-2 py-2.5"
+                      onPointerDown={(e) => handleRowPointerDown(habit.id, e)}
+                      onPointerMove={handleRowPointerMove}
+                      onPointerUp={clearLongPressTimer}
+                      onPointerCancel={clearLongPressTimer}
+                      onPointerLeave={clearLongPressTimer}
+                      onContextMenu={(e) => {
+                        if (!isRenaming) e.preventDefault();
+                      }}
+                      onClick={() => {
+                        if (suppressNextClickRef.current) {
+                          suppressNextClickRef.current = false;
+                          return;
+                        }
+                        if (selectionMode) {
+                          toggleCheckedId(habit.id);
+                        }
+                      }}
+                      className={`grid select-none grid-cols-[1fr_repeat(7,44px)_88px] items-center gap-2 rounded-xl px-1.5 py-2.5 transition ${
+                        isChecked
+                          ? 'bg-indigo-50/80 ring-1 ring-indigo-300 dark:bg-indigo-950/40 dark:ring-indigo-800'
+                          : selectionMode
+                            ? 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                            : ''
+                      }`}
                     >
                       <div className="flex min-w-0 items-center gap-2 pr-2">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: habit.color }}
-                        />
+                        {selectionMode ? (
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                              isChecked
+                                ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                                : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                            }`}
+                          >
+                            {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                          </span>
+                        ) : (
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: habit.color }}
+                          />
+                        )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{habit.title}</p>
+                          {isRenaming ? (
+                            <input
+                              ref={renameInputRef}
+                              type="text"
+                              value={editingTitle}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onBlur={() => commitInlineRename(habit)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitInlineRename(habit);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelInlineRename();
+                                }
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full rounded-lg border border-indigo-500 bg-white px-2 py-0.5 text-sm font-medium text-zinc-900 outline-none dark:border-indigo-400 dark:bg-zinc-950 dark:text-zinc-100"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                if (suppressNextClickRef.current) {
+                                  suppressNextClickRef.current = false;
+                                  e.stopPropagation();
+                                  return;
+                                }
+                                if (selectionMode) return;
+                                e.stopPropagation();
+                                startInlineRename(habit);
+                              }}
+                              title="클릭해서 이름 변경"
+                              className="block max-w-full truncate rounded px-1 -ml-1 text-left text-sm font-medium transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                            >
+                              {habit.title}
+                            </button>
+                          )}
                           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                             <span>
                               {habit.frequency === 'daily'
@@ -190,14 +432,20 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                             )}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onEditHabit(habit)}
-                          aria-label="습관 수정"
-                          className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
+                        {!selectionMode && (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditHabit(habit);
+                            }}
+                            aria-label="습관 상세 수정"
+                            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
 
                       {weekDates.map((dateKey) => {
@@ -209,8 +457,12 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                           <div key={dateKey} className="flex justify-center">
                             <button
                               type="button"
-                              disabled={!scheduled || isFuture}
-                              onClick={() => toggleHabitLog(habit.id, dateKey)}
+                              data-no-longpress="true"
+                              disabled={!scheduled || isFuture || selectionMode}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleHabitLog(habit.id, dateKey);
+                              }}
                               aria-label={`${habit.title} ${dateKey}`}
                               className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs transition ${
                                 !scheduled || isFuture
@@ -218,7 +470,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                                   : done
                                     ? 'border-transparent text-white shadow-xs'
                                     : 'border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:border-zinc-500'
-                              }`}
+                              } ${selectionMode ? 'pointer-events-none opacity-65' : ''}`}
                               style={done && scheduled && !isFuture ? { backgroundColor: habit.color } : undefined}
                             >
                               {done && scheduled && !isFuture ? (

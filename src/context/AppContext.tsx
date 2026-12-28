@@ -86,6 +86,7 @@ interface AppContextValue {
   addHabit: (input: AddHabitInput) => void;
   updateHabit: (id: string, patch: Partial<Omit<HabitItem, 'id' | 'createdAt'>>) => void;
   deleteHabit: (id: string) => void;
+  deleteHabits: (ids: string[]) => void;
   toggleHabitLog: (habitId: string, dateKey: string) => void;
   addNote: (input?: AddNoteInput) => NoteItem;
   updateNote: (id: string, patch: Partial<Omit<NoteItem, 'id' | 'createdAt'>>) => void;
@@ -1028,6 +1029,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const deleteHabits = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      setData((prev) => {
+        const nextLogs: Record<string, string[]> = {};
+        for (const [dateKey, logIds] of Object.entries(prev.habitLogs)) {
+          const filtered = logIds.filter((item) => !idSet.has(item));
+          if (filtered.length > 0) nextLogs[dateKey] = filtered;
+        }
+        return {
+          ...prev,
+          updatedAt: Date.now(),
+          habits: prev.habits.filter((h) => !idSet.has(h.id)),
+          habitLogs: nextLogs,
+        };
+      });
+      showToast(ids.length === 1 ? '습관을 삭제했어요.' : `${ids.length}개의 습관을 삭제했어요.`);
+    },
+    [showToast],
+  );
+
   const toggleHabitLog = useCallback((habitId: string, dateKey: string) => {
     setData((prev) => {
       const existing = prev.habitLogs[dateKey] ?? [];
@@ -1194,6 +1217,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addHabit,
         updateHabit,
         deleteHabit,
+        deleteHabits,
         toggleHabitLog,
         addNote,
         updateNote,
