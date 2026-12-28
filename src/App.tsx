@@ -28,6 +28,7 @@ function isValidView(v: unknown): v is ViewType {
 
 function AppShell() {
   const [activeView, setActiveView] = useState<ViewType>('today');
+  const [pendingNoteId, setPendingNoteId] = useState<string | null>(null);
 
   const [todoModalState, setTodoModalState] = useState<{
     open: boolean;
@@ -133,6 +134,21 @@ function AppShell() {
     [pushHistory],
   );
 
+  const handleOpenNotes = useCallback(
+    (noteId?: string) => {
+      setPendingNoteId(noteId ?? null);
+      if (latestRef.current.activeView !== 'notes') {
+        setActiveView('notes');
+        pushHistory('notes', null);
+      }
+    },
+    [pushHistory],
+  );
+
+  const handleConsumePendingNote = useCallback(() => {
+    setPendingNoteId(null);
+  }, []);
+
   const openNewTodo = useCallback(
     (quadrant: TodoQuadrant = 'unassigned', dueDate = '') => {
       setTodoModalState({
@@ -197,7 +213,11 @@ function AppShell() {
       <SplashScreen />
       <Layout activeView={activeView} onChangeView={handleChangeView} onOpenBackup={openBackup}>
         {activeView === 'today' && (
-          <TodayView onEditTodo={openEditTodo} onOpenNewHabit={openNewHabit} />
+          <TodayView
+            onEditTodo={openEditTodo}
+            onOpenNewHabit={openNewHabit}
+            onOpenNotes={handleOpenNotes}
+          />
         )}
         {activeView === 'matrix' && (
           <MatrixView onNewTodo={(q) => openNewTodo(q)} onEditTodo={openEditTodo} />
@@ -211,7 +231,12 @@ function AppShell() {
             onEditTodo={openEditTodo}
           />
         )}
-        {activeView === 'notes' && <NotesView />}
+        {activeView === 'notes' && (
+          <NotesView
+            initialNoteId={pendingNoteId}
+            onConsumeInitialNote={handleConsumePendingNote}
+          />
+        )}
       </Layout>
 
       <TodoModal

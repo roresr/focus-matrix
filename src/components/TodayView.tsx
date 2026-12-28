@@ -2,16 +2,26 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Archive,
+  ArrowRight,
   Calendar as CalendarIcon,
   Check,
   Clock,
   Flame,
+  Pin,
   Plus,
   RotateCcw,
   Sparkles,
+  StickyNote,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { compareTodoQuadrant, QUADRANT_META, TodoItem, TodoQuadrant } from '../types';
+import {
+  compareTodoQuadrant,
+  NOTE_COLORS,
+  NoteItem,
+  QUADRANT_META,
+  TodoItem,
+  TodoQuadrant,
+} from '../types';
 import {
   formatKoreanDate,
   formatShortDate,
@@ -27,22 +37,60 @@ import { QuadrantChips } from './QuadrantChips';
 interface TodayViewProps {
   onEditTodo: (todo: TodoItem) => void;
   onOpenNewHabit: () => void;
+  onOpenNotes: (noteId?: string) => void;
 }
 
-export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
+function getNoteTitle(note: NoteItem): string {
+  if (note.title.trim()) return note.title.trim();
+  const firstLine = note.content
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
+  return firstLine || '제목 없는 메모';
+}
+
+function getNoteExcerpt(note: NoteItem): string {
+  const lines = note.content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!note.title.trim()) {
+    return lines.slice(1).join(' ') || '내용 없음';
+  }
+  return lines.join(' ') || '내용 없음';
+}
+
+function formatNoteShortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    return d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' });
+}
+
+export function TodayView({ onEditTodo, onOpenNewHabit, onOpenNotes }: TodayViewProps) {
   const {
     data,
     toggleTodo,
     toggleHabitLog,
     addTodo,
+    addNote,
     rescheduleTodo,
     archiveOverdueTodo,
     restoreArchivedDueDate,
+    showToast,
   } = useApp();
   const today = getTodayKey();
 
   const [quickTitle, setQuickTitle] = useState('');
   const [quickQuadrant, setQuickQuadrant] = useState<TodoQuadrant>('unassigned');
+  const [quickNoteText, setQuickNoteText] = useState('');
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [rescheduleDateValue, setRescheduleDateValue] = useState<string>(today);
 
@@ -114,6 +162,26 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
     });
     setQuickTitle('');
     setQuickQuadrant('unassigned');
+  };
+
+  const recentNotes = useMemo(
+    () =>
+      [...data.notes]
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        })
+        .slice(0, 6),
+    [data.notes],
+  );
+
+  const handleQuickNoteAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickNoteText.trim();
+    if (!trimmed) return;
+    addNote({ title: '', content: trimmed });
+    setQuickNoteText('');
+    showToast('메모를 저장했어요.');
   };
 
   const openInlineDatePicker = (todo: TodoItem) => {
@@ -514,6 +582,97 @@ export function TodayView({ onEditTodo, onOpenNewHabit }: TodayViewProps) {
           )}
         </section>
       </div>
+
+      {/* Dashboard Notes Preview Section */}
+      <section className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <StickyNote className="h-4 w-4 text-amber-500" />
+            <h3 className="text-sm font-semibold">메모</h3>
+            {data.notes.length > 0 && (
+              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                {data.notes.length}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenNotes()}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/50"
+          >
+            전체 보기
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleQuickNoteAdd} className="flex gap-2">
+          <input
+            type="text"
+            value={quickNoteText}
+            onChange={(e) => setQuickNoteText(e.target.value)}
+            placeholder="빠른 메모 남기기..."
+            className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+          />
+          <button
+            type="submit"
+            disabled={!quickNoteText.trim()}
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-95 hover:bg-zinc-800 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            저장
+          </button>
+        </form>
+
+        {recentNotes.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+            저장된 메모가 없습니다. 위 입력창이나 메모 탭에서 빠르게 기록해 보세요.
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {recentNotes.map((note) => {
+                const colorMeta =
+                  NOTE_COLORS.find((c) => c.id === note.color) ?? NOTE_COLORS[0];
+                return (
+                  <button
+                    key={note.id}
+                    type="button"
+                    onClick={() => onOpenNotes(note.id)}
+                    className={`flex flex-col rounded-xl border p-3.5 text-left transition hover:border-indigo-300 dark:hover:border-indigo-700 ${colorMeta.cardClass}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {note.pinned && (
+                          <Pin className="h-3 w-3 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                        )}
+                        <span className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          {getNoteTitle(note)}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[10px] text-zinc-400 dark:text-zinc-500">
+                        {formatNoteShortTime(note.updatedAt)}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                      {getNoteExcerpt(note)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {data.notes.length > recentNotes.length && (
+              <button
+                type="button"
+                onClick={() => onOpenNotes()}
+                className="w-full rounded-xl border border-zinc-200/80 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50"
+              >
+                메모 {data.notes.length - recentNotes.length}개 더 보기
+              </button>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

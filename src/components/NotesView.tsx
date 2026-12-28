@@ -58,13 +58,18 @@ function getNoteColorMeta(color: NoteColor) {
   return NOTE_COLORS.find((c) => c.id === color) ?? NOTE_COLORS[0];
 }
 
-export function NotesView() {
+interface NotesViewProps {
+  initialNoteId?: string | null;
+  onConsumeInitialNote?: () => void;
+}
+
+export function NotesView({ initialNoteId, onConsumeInitialNote }: NotesViewProps = {}) {
   const { data, addNote, updateNote, deleteNote, deleteNotes, togglePinNote, addTodo, showToast } =
     useApp();
   const [query, setQuery] = useState('');
   const [quickText, setQuickText] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mobileEditing, setMobileEditing] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(initialNoteId ?? null);
+  const [mobileEditing, setMobileEditing] = useState(Boolean(initialNoteId));
   const [selectionMode, setSelectionMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
@@ -92,6 +97,14 @@ export function NotesView() {
     () => data.notes.find((n) => n.id === selectedId) ?? null,
     [data.notes, selectedId],
   );
+
+  // If opened directly for a specific note (e.g. from Today dashboard), select & open it
+  useEffect(() => {
+    if (!initialNoteId) return;
+    setSelectedId(initialNoteId);
+    setMobileEditing(true);
+    onConsumeInitialNote?.();
+  }, [initialNoteId, onConsumeInitialNote]);
 
   // On desktop, auto-select the first note if none is selected
   useEffect(() => {
