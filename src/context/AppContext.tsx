@@ -12,6 +12,7 @@ import {
   consumeSyncKeyFromUrl,
   downloadBackupFromDrive,
   fetchServerGoogleToken,
+  findBackupFile,
   loadGisScript,
   logoutServerGoogle,
   requestDriveAccessToken,
@@ -159,8 +160,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const tokenRefreshTimerRef = useRef<number | null>(null);
   const skipNextAutoUploadRef = useRef<boolean>(false);
   const lastUploadedAtRef = useRef<number>(data.updatedAt);
+  const lastRemoteModifiedTimeRef = useRef<string | null>(null);
   const lastPullCheckRef = useRef<number>(0);
   const isPullingRef = useRef<boolean>(false);
+  const isUploadingRef = useRef<boolean>(false);
   const dataRef = useRef<AppData>(data);
   dataRef.current = data;
 
@@ -250,7 +253,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [scheduleSilentServerRefresh],
   );
 
-  // Debounced auto-backup to Google Drive whenever data.updatedAt changes while connected
+  // Debounced auto-backup to Google Drive ONLY when local data.updatedAt is newer than lastUploadedAtRef
   useEffect(() => {
     if (driveStatus !== 'synced' || !driveTokenRef.current) return;
     if (data.updatedAt === 0) return;
@@ -258,23 +261,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       skipNextAutoUploadRef.current = false;
       return;
     }
+    if (data.updatedAt <= lastUploadedAtRef.current) return;
 
     const timer = window.setTimeout(async () => {
       const token = driveTokenRef.current;
-      if (!token) return;
+      if (!token || isUploadingRef.current) return;
       const snapshot = dataRef.current;
+      if (snapshot.updatedAt <= lastUploadedAtRef.current) return;
+
+      isUploadingRef.current = true;
       try {
         setDriveStatus('syncing');
         const result = await uploadBackupToDrive(token, snapshot, driveFileIdRef.current);
         driveFileIdRef.current = result.fileId;
+        if (result.modifiedTime) {
+          lastRemoteModifiedTimeRef.current = result.modifiedTime;
+        }
         lastUploadedAtRef.current = Math.max(lastUploadedAtRef.current, snapshot.updatedAt);
         setDriveStatus('synced');
         setDriveLastSyncedAt(formatSyncTime());
         setDriveError(null);
       } catch (err) {
         handleDriveFailure(err);
+      } finally {
+        isUploadingRef.current = false;
       }
-    }, 600);
+    }, 250);
 
     return () => window.clearTimeout(timer);
   }, [data.updatedAt, driveStatus, handleDriveFailure]);
@@ -428,6 +440,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (remote) {
         driveFileIdRef.current = remote.fileId;
+        if (remote.modifiedTime) {
+          lastRemoteModifiedTimeRef.current = remote.modifiedTime;
+        }
         if (initialUpdatedAt === 0 && latestData.updatedAt > 0) {
           // User added items on a fresh session (e.g. Muse) before initial Drive download finished:
           // merge newly created non-sample items into remote data instead of overwriting either side.
@@ -453,6 +468,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setData(merged);
           const uploaded = await uploadBackupToDrive(token, merged, driveFileIdRef.current);
           driveFileIdRef.current = uploaded.fileId;
+          if (uploaded.modifiedTime) {
+            lastRemoteModifiedTimeRef.current = uploaded.modifiedTime;
+          }
           lastUploadedAtRef.current = merged.updatedAt;
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
@@ -468,6 +486,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else if (latestData.updatedAt > remote.data.updatedAt) {
           const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
           driveFileIdRef.current = uploaded.fileId;
+          if (uploaded.modifiedTime) {
+            lastRemoteModifiedTimeRef.current = uploaded.modifiedTime;
+          }
           lastUploadedAtRef.current = latestData.updatedAt;
           setDriveStatus('synced');
           setDriveLastSyncedAt(formatSyncTime());
@@ -481,6 +502,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         const uploaded = await uploadBackupToDrive(token, latestData, driveFileIdRef.current);
         driveFileIdRef.current = uploaded.fileId;
+        if (uploaded.modifiedTime) {
+          lastRemoteModifiedTimeRef.current = uploaded.modifiedTime;
+        }
         lastUploadedAtRef.current = latestData.updatedAt;
         setDriveStatus('synced');
         setDriveLastSyncedAt(formatSyncTime());
@@ -504,22 +528,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshGoogleCalendar, showToast, syncTodoToGoogle],
   );
 
-  // Pull latest Drive backup when returning to an already-open tab (e.g. Chrome/MacBook after adding via Muse)
+  // Real-time multi-device sync:
+  // 1) Immediate pull on tab focus / visibility return / pageshow / online (1s throttle)
+  // 2) Lightweight 5s metadata poll while tab is visible (only downloads when Drive modifiedTime changed)
   useEffect(() => {
-    const pullIfRemoteNewer = async () => {
+    const pullIfRemoteNewer = async (options?: { force?: boolean }) => {
       if (document.visibilityState !== 'visible') return;
       const token = driveTokenRef.current;
-      if (!token || isPullingRef.current) return;
-      if (Date.now() - lastPullCheckRef.current < 15_000) return;
+      if (!token || isPullingRef.current || isUploadingRef.current) return;
+      const minGapMs = options?.force ? 1_000 : 4_500;
+      if (Date.now() - lastPullCheckRef.current < minGapMs) return;
       if (dataRef.current.updatedAt > lastUploadedAtRef.current) return;
 
       isPullingRef.current = true;
       lastPullCheckRef.current = Date.now();
       try {
+        const meta = await findBackupFile(token);
+        if (!meta) return;
+        driveFileIdRef.current = meta.id;
+
+        if (
+          !options?.force &&
+          meta.modifiedTime &&
+          lastRemoteModifiedTimeRef.current === meta.modifiedTime
+        ) {
+          return;
+        }
+
         const remote = await downloadBackupFromDrive(token);
         if (remote) {
           driveFileIdRef.current = remote.fileId;
-          if (remote.data.updatedAt > dataRef.current.updatedAt) {
+          if (remote.modifiedTime) {
+            lastRemoteModifiedTimeRef.current = remote.modifiedTime;
+          }
+          // Re-check local dirty flag after async download so we never clobber an edit made mid-flight
+          if (
+            dataRef.current.updatedAt <= lastUploadedAtRef.current &&
+            remote.data.updatedAt > dataRef.current.updatedAt
+          ) {
             skipNextAutoUploadRef.current = true;
             lastUploadedAtRef.current = remote.data.updatedAt;
             setData(remote.data);
@@ -542,18 +588,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     const onFocus = () => {
-      void pullIfRemoteNewer();
+      void pullIfRemoteNewer({ force: true });
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void pullIfRemoteNewer();
+        void pullIfRemoteNewer({ force: true });
       }
     };
+    const onPageShow = () => {
+      void pullIfRemoteNewer({ force: true });
+    };
+    const onOnline = () => {
+      void pullIfRemoteNewer({ force: true });
+    };
+
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullIfRemoteNewer();
+      }
+    }, 5_000);
 
     window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.clearInterval(pollTimer);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [handleDriveFailure, refreshGoogleCalendar]);
@@ -745,6 +808,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const snapshot = dataRef.current;
       const uploaded = await uploadBackupToDrive(token, snapshot, driveFileIdRef.current);
       driveFileIdRef.current = uploaded.fileId;
+      if (uploaded.modifiedTime) {
+        lastRemoteModifiedTimeRef.current = uploaded.modifiedTime;
+      }
       lastUploadedAtRef.current = Math.max(lastUploadedAtRef.current, snapshot.updatedAt);
       setDriveStatus('synced');
       setDriveLastSyncedAt(formatSyncTime());
@@ -770,6 +836,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       driveFileIdRef.current = remote.fileId;
+      if (remote.modifiedTime) {
+        lastRemoteModifiedTimeRef.current = remote.modifiedTime;
+      }
       skipNextAutoUploadRef.current = true;
       lastUploadedAtRef.current = remote.data.updatedAt;
       setData(remote.data);
