@@ -90,6 +90,7 @@ interface AppContextValue {
   addNote: (input?: AddNoteInput) => NoteItem;
   updateNote: (id: string, patch: Partial<Omit<NoteItem, 'id' | 'createdAt'>>) => void;
   deleteNote: (id: string) => void;
+  deleteNotes: (ids: string[]) => void;
   togglePinNote: (id: string) => void;
   toggleTheme: () => void;
   toggleHideCompleted: () => void;
@@ -1091,6 +1092,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast],
   );
 
+  const deleteNotes = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        notes: prev.notes.filter((n) => !idSet.has(n.id)),
+      }));
+      showToast(ids.length === 1 ? '메모를 삭제했어요.' : `${ids.length}개의 메모를 삭제했어요.`);
+    },
+    [showToast],
+  );
+
   const togglePinNote = useCallback((id: string) => {
     setData((prev) => ({
       ...prev,
@@ -1183,6 +1198,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addNote,
         updateNote,
         deleteNote,
+        deleteNotes,
         togglePinNote,
         toggleTheme,
         toggleHideCompleted,

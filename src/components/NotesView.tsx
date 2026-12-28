@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckSquare,
   FileText,
   Pin,
@@ -58,14 +59,20 @@ function getNoteColorMeta(color: NoteColor) {
 }
 
 export function NotesView() {
-  const { data, addNote, updateNote, deleteNote, togglePinNote, addTodo, showToast } = useApp();
+  const { data, addNote, updateNote, deleteNote, deleteNotes, togglePinNote, addTodo, showToast } =
+    useApp();
   const [query, setQuery] = useState('');
   const [quickText, setQuickText] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileEditing, setMobileEditing] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const contentInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
 
   const sortedNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -92,6 +99,107 @@ export function NotesView() {
       setSelectedId(sortedNotes[0].id);
     }
   }, [activeNote, sortedNotes, mobileEditing]);
+
+  // Exit selection mode on Escape and clean up any pending long-press timer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && selectionMode) {
+        setSelectionMode(false);
+        setCheckedIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, [selectionMode]);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setCheckedIds([]);
+  };
+
+  const toggleCheckedId = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      if (next.length === 0) {
+        setSelectionMode(false);
+      }
+      return next;
+    });
+  };
+
+  const handleCardPointerDown = (noteId: string, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (selectionMode) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    clearLongPressTimer();
+    pressOriginRef.current = { x: e.clientX, y: e.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      suppressNextClickRef.current = true;
+      setSelectionMode(true);
+      setCheckedIds([noteId]);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(15);
+      }
+    }, 450);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const origin = pressOriginRef.current;
+    if (!origin) return;
+    const dx = Math.abs(e.clientX - origin.x);
+    const dy = Math.abs(e.clientY - origin.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleCardClick = (noteId: string) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    if (selectionMode) {
+      toggleCheckedId(noteId);
+      return;
+    }
+    handleSelectNote(noteId);
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = sortedNotes.map((n) => n.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => checkedIds.includes(id));
+    if (allSelected) {
+      exitSelectionMode();
+    } else {
+      setCheckedIds(visibleIds);
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    if (checkedIds.length === 0) return;
+    const toDelete = new Set(checkedIds);
+    if (selectedId && toDelete.has(selectedId)) {
+      const nextRemaining = sortedNotes.find((n) => !toDelete.has(n.id))?.id ?? null;
+      setSelectedId(nextRemaining);
+      setMobileEditing(false);
+    }
+    deleteNotes(checkedIds);
+    exitSelectionMode();
+  };
 
   const handleCreateNew = () => {
     const created = addNote();
@@ -211,6 +319,44 @@ export function NotesView() {
             </div>
           )}
 
+          {/* Selection Mode Action Bar */}
+          {selectionMode && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/50">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                  {checkedIds.length}개 선택
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleSelectAll}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+                >
+                  {sortedNotes.length > 0 && sortedNotes.every((n) => checkedIds.includes(n.id))
+                    ? '전체 해제'
+                    : '전체 선택'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={exitSelectionMode}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-white/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={checkedIds.length === 0}
+                  onClick={handleDeleteSelected}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  삭제
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Notes List */}
           {sortedNotes.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 px-5 py-10 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
@@ -227,37 +373,61 @@ export function NotesView() {
           ) : (
             <div className="space-y-2 lg:max-h-[calc(100vh-16rem)] lg:overflow-y-auto lg:pr-1">
               {sortedNotes.map((note) => {
-                const isSelected = activeNote?.id === note.id;
+                const isSelected = !selectionMode && activeNote?.id === note.id;
+                const isChecked = selectionMode && checkedIds.includes(note.id);
                 const colorMeta = getNoteColorMeta(note.color);
                 return (
                   <button
                     key={note.id}
                     type="button"
-                    onClick={() => handleSelectNote(note.id)}
-                    className={`w-full rounded-2xl border p-3.5 text-left transition ${
+                    onPointerDown={(e) => handleCardPointerDown(note.id, e)}
+                    onPointerMove={handleCardPointerMove}
+                    onPointerUp={clearLongPressTimer}
+                    onPointerCancel={clearLongPressTimer}
+                    onPointerLeave={clearLongPressTimer}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onClick={() => handleCardClick(note.id)}
+                    className={`w-full select-none rounded-2xl border p-3.5 text-left transition ${
                       colorMeta.cardClass
                     } ${
-                      isSelected
-                        ? 'ring-2 ring-indigo-500/80 dark:ring-indigo-400/80'
-                        : 'hover:border-zinc-300 dark:hover:border-zinc-700'
+                      isChecked
+                        ? 'border-indigo-500 ring-2 ring-indigo-500/80 dark:border-indigo-400 dark:ring-indigo-400/80'
+                        : isSelected
+                          ? 'ring-2 ring-indigo-500/80 dark:ring-indigo-400/80'
+                          : 'hover:border-zinc-300 dark:hover:border-zinc-700'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {note.pinned && (
-                          <Pin className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
-                        )}
-                        <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                          {getNoteDisplayTitle(note)}
-                        </h3>
+                    <div className="flex items-start gap-2.5">
+                      {selectionMode && (
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                            isChecked
+                              ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                              : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                          }`}
+                        >
+                          {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {note.pinned && (
+                              <Pin className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                            )}
+                            <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                              {getNoteDisplayTitle(note)}
+                            </h3>
+                          </div>
+                          <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">
+                            {formatNoteDate(note.updatedAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                          {getNotePreview(note)}
+                        </p>
                       </div>
-                      <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">
-                        {formatNoteDate(note.updatedAt)}
-                      </span>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      {getNotePreview(note)}
-                    </p>
                   </button>
                 );
               })}
