@@ -6,6 +6,7 @@ import { HabitModal } from './components/HabitModal';
 import { HabitsView } from './components/HabitsView';
 import { Layout } from './components/Layout';
 import { MatrixView } from './components/MatrixView';
+import { NotesView } from './components/NotesView';
 import { SplashScreen } from './components/SplashScreen';
 import { TodayView } from './components/TodayView';
 import { TodoModal } from './components/TodoModal';
@@ -19,7 +20,7 @@ interface HistoryEntryState {
   overlay: OverlayName | null;
 }
 
-const VALID_VIEWS: ViewType[] = ['today', 'matrix', 'habits', 'calendar'];
+const VALID_VIEWS: ViewType[] = ['today', 'matrix', 'habits', 'calendar', 'notes'];
 
 function isValidView(v: unknown): v is ViewType {
   return typeof v === 'string' && VALID_VIEWS.includes(v as ViewType);
@@ -210,6 +211,7 @@ function AppShell() {
             onEditTodo={openEditTodo}
           />
         )}
+        {activeView === 'notes' && <NotesView />}
       </Layout>
 
       <TodoModal

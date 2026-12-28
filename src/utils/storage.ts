@@ -2,6 +2,9 @@ import {
   AppData,
   HabitItem,
   HabitLogs,
+  NOTE_COLORS,
+  NoteColor,
+  NoteItem,
   TODO_QUADRANT_ORDER,
   TodoItem,
   TodoQuadrant,
@@ -122,6 +125,7 @@ export function createSeedData(): AppData {
     todos,
     habits,
     habitLogs,
+    notes: [],
     settings: {
       theme: 'light',
       hideCompleted: false,
@@ -179,6 +183,29 @@ export function normalizeHabit(raw: Partial<HabitItem> & { frequency?: string })
   };
 }
 
+const VALID_NOTE_COLORS = new Set<string>(NOTE_COLORS.map((c) => c.id));
+
+export function normalizeNote(raw: Partial<NoteItem>): NoteItem {
+  const nowIso = new Date().toISOString();
+  const id = typeof raw.id === 'string' && raw.id ? raw.id : `note-${Date.now().toString(36)}`;
+  const color: NoteColor =
+    typeof raw.color === 'string' && VALID_NOTE_COLORS.has(raw.color)
+      ? (raw.color as NoteColor)
+      : 'default';
+  const createdAt = typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso;
+  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : createdAt;
+
+  return {
+    id,
+    title: typeof raw.title === 'string' ? raw.title : '',
+    content: typeof raw.content === 'string' ? raw.content : '',
+    color,
+    pinned: Boolean(raw.pinned),
+    createdAt,
+    updatedAt,
+  };
+}
+
 export function normalizeAppData(parsed: Partial<AppData>): AppData {
   return {
     version: 1,
@@ -186,6 +213,7 @@ export function normalizeAppData(parsed: Partial<AppData>): AppData {
     todos: Array.isArray(parsed.todos) ? parsed.todos.map(normalizeTodo) : [],
     habits: Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabit) : [],
     habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
+    notes: Array.isArray(parsed.notes) ? parsed.notes.map(normalizeNote) : [],
     settings: {
       theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light',
       hideCompleted: Boolean(parsed.settings?.hideCompleted),

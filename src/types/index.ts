@@ -1,7 +1,19 @@
 export type QuadrantId = 'q1' | 'q2' | 'q3' | 'q4';
 export type TodoQuadrant = QuadrantId | 'unassigned';
 
-export type ViewType = 'today' | 'matrix' | 'habits' | 'calendar';
+export type ViewType = 'today' | 'matrix' | 'habits' | 'calendar' | 'notes';
+
+export type NoteColor = 'default' | 'amber' | 'indigo' | 'emerald' | 'rose';
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  color: NoteColor;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface TodoItem {
   id: string;
@@ -54,6 +66,7 @@ export interface AppData {
   todos: TodoItem[];
   habits: HabitItem[];
   habitLogs: HabitLogs;
+  notes: NoteItem[];
   settings: AppSettings;
 }
 
@@ -158,5 +171,46 @@ export const HABIT_COLORS = [
   { id: 'sky', label: '스카이', hex: '#0ea5e9' },
   { id: 'violet', label: '바이올렛', hex: '#8b5cf6' },
 ] as const;
+
+export const NOTE_COLORS: {
+  id: NoteColor;
+  label: string;
+  dotClass: string;
+  cardClass: string;
+}[] = [
+  {
+    id: 'default',
+    label: '기본',
+    dotClass: 'bg-zinc-400',
+    cardClass: 'border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900',
+  },
+  {
+    id: 'amber',
+    label: '노랑',
+    dotClass: 'bg-amber-400',
+    cardClass:
+      'border-amber-200/80 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20',
+  },
+  {
+    id: 'indigo',
+    label: '인디고',
+    dotClass: 'bg-indigo-400',
+    cardClass:
+      'border-indigo-200/80 bg-indigo-50/50 dark:border-indigo-900/50 dark:bg-indigo-950/20',
+  },
+  {
+    id: 'emerald',
+    label: '에메랄드',
+    dotClass: 'bg-emerald-400',
+    cardClass:
+      'border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20',
+  },
+  {
+    id: 'rose',
+    label: '로즈',
+    dotClass: 'bg-rose-400',
+    cardClass: 'border-rose-200/80 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20',
+  },
+];
 
 export const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const;

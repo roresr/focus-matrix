@@ -6,6 +6,7 @@ import {
   Flame,
   LayoutGrid,
   Moon,
+  StickyNote,
   Sun,
   Target,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ const NAV_ITEMS: { id: ViewType; label: string; icon: React.ComponentType<{ clas
   { id: 'matrix', label: '매트릭스', icon: LayoutGrid },
   { id: 'habits', label: '습관', icon: Flame },
   { id: 'calendar', label: '캘린더', icon: CalendarDays },
+  { id: 'notes', label: '메모', icon: StickyNote },
 ];
 
 export function Layout({ activeView, onChangeView, onOpenBackup, children }: LayoutProps) {
@@ -54,7 +56,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
             <BrandMark className="h-8 w-8 shrink-0 rounded-lg shadow-xs" />
             <div>
               <h1 className="text-sm font-bold tracking-tight">포커스 매트릭스</h1>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">습관 · 할일 · 캘린더</p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">할일 · 습관 · 캘린더 · 메모</p>
             </div>
           </div>
 
@@ -180,7 +182,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
       </div>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid select-none grid-cols-4 border-t border-zinc-200/70 bg-white/85 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden dark:border-zinc-800/70 dark:bg-zinc-950/85">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid select-none grid-cols-5 border-t border-zinc-200/70 bg-white/85 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden dark:border-zinc-800/70 dark:bg-zinc-950/85">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;

@@ -24,6 +24,8 @@ import {
   AppData,
   GoogleCalendarEvent,
   HabitItem,
+  NoteColor,
+  NoteItem,
   TodoItem,
   TodoQuadrant,
 } from '../types';
@@ -55,6 +57,12 @@ interface AddHabitInput {
   weeklyTarget: number;
 }
 
+interface AddNoteInput {
+  title?: string;
+  content?: string;
+  color?: NoteColor;
+}
+
 export type DriveSyncStatus =
   | 'disconnected'
   | 'connecting'
@@ -79,6 +87,10 @@ interface AppContextValue {
   updateHabit: (id: string, patch: Partial<Omit<HabitItem, 'id' | 'createdAt'>>) => void;
   deleteHabit: (id: string) => void;
   toggleHabitLog: (habitId: string, dateKey: string) => void;
+  addNote: (input?: AddNoteInput) => NoteItem;
+  updateNote: (id: string, patch: Partial<Omit<NoteItem, 'id' | 'createdAt'>>) => void;
+  deleteNote: (id: string) => void;
+  togglePinNote: (id: string) => void;
   toggleTheme: () => void;
   toggleHideCompleted: () => void;
   exportData: () => void;
@@ -425,11 +437,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const newLocalHabits = latestData.habits.filter(
             (h) => !h.isSample && !remoteHabitIds.has(h.id),
           );
+          const remoteNoteIds = new Set(remote.data.notes.map((n) => n.id));
+          const newLocalNotes = latestData.notes.filter((n) => !remoteNoteIds.has(n.id));
           const merged: AppData = {
             ...remote.data,
             updatedAt: Date.now(),
             todos: [...newLocalTodos, ...remote.data.todos],
             habits: [...remote.data.habits, ...newLocalHabits],
+            notes: [...newLocalNotes, ...remote.data.notes],
           };
           skipNextAutoUploadRef.current = true;
           latestData = merged;
@@ -1031,6 +1046,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const addNote = useCallback((input?: AddNoteInput): NoteItem => {
+    const nowIso = new Date().toISOString();
+    const item: NoteItem = {
+      id: makeId('note'),
+      title: input?.title ?? '',
+      content: input?.content ?? '',
+      color: input?.color ?? 'default',
+      pinned: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setData((prev) => ({
+      ...prev,
+      updatedAt: Date.now(),
+      notes: [item, ...prev.notes],
+    }));
+    return item;
+  }, []);
+
+  const updateNote = useCallback(
+    (id: string, patch: Partial<Omit<NoteItem, 'id' | 'createdAt'>>) => {
+      const nowIso = new Date().toISOString();
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        notes: prev.notes.map((n) =>
+          n.id === id ? { ...n, ...patch, updatedAt: nowIso } : n,
+        ),
+      }));
+    },
+    [],
+  );
+
+  const deleteNote = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        notes: prev.notes.filter((n) => n.id !== id),
+      }));
+      showToast('메모를 삭제했어요.');
+    },
+    [showToast],
+  );
+
+  const togglePinNote = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      updatedAt: Date.now(),
+      notes: prev.notes.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
+    }));
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setData((prev) => ({
       ...prev,
@@ -1112,6 +1180,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateHabit,
         deleteHabit,
         toggleHabitLog,
+        addNote,
+        updateNote,
+        deleteNote,
+        togglePinNote,
         toggleTheme,
         toggleHideCompleted,
         exportData,
