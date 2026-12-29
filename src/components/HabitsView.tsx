@@ -504,8 +504,8 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
         )}
       </section>
 
-      <section className="rounded-2xl border border-zinc-200/80 bg-white p-3 sm:p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <section className="grid gap-5 rounded-2xl border border-zinc-200/80 bg-white p-3 shadow-xs sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:items-center lg:gap-8 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:flex-col lg:items-start lg:gap-4">
           <div>
             <h3 className="text-sm font-semibold">최근 12주 활동 잔디</h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -528,25 +528,25 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
           </select>
         </div>
 
-        <div className="overflow-x-auto pb-1">
-          <div className="grid grid-cols-[auto_repeat(12,minmax(0,1fr))] items-start gap-1 p-0.5 sm:gap-1.5">
-            <div className="grid grid-rows-7 gap-1.5 pr-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <div className="mx-auto w-full max-w-[25rem] min-w-0">
+          <div className="grid grid-cols-[auto_repeat(12,minmax(0,1fr))] gap-1 p-0.5 sm:gap-1.5">
+            <div className="grid grid-rows-7 gap-1 pr-1 text-xs text-zinc-500 sm:gap-1.5 dark:text-zinc-400">
               {WEEKDAY_LABELS.map((wd) => (
-                <span key={wd} className="flex h-4 items-center">
+                <span key={wd} className="flex items-center leading-none">
                   {wd}
                 </span>
               ))}
             </div>
 
             {heatmapWeeks.map((week, wi) => (
-              <div key={wi} className="grid grid-rows-7 gap-1.5">
+              <div key={wi} className="grid grid-rows-7 gap-1 sm:gap-1.5">
                 {week.map((dateKey) => {
                   const cell = getHeatmapCellColor(dateKey);
                   return (
                     <div
                       key={dateKey}
                       title={cell.label}
-                      className={`h-4 w-full rounded-[4px] transition-transform hover:scale-105 ${cell.bg} ${
+                      className={`aspect-square w-full rounded-[4px] transition-transform hover:scale-105 ${cell.bg} ${
                         dateKey === today ? 'ring-1 ring-[#111214] ring-offset-1 dark:ring-zinc-200 dark:ring-offset-zinc-900' : ''
                       }`}
                     />
