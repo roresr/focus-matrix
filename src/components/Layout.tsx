@@ -42,16 +42,16 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
     driveStatus === 'synced'
       ? 'bg-emerald-500'
       : driveStatus === 'syncing' || driveStatus === 'connecting'
-        ? 'bg-indigo-500 animate-pulse'
+        ? 'bg-zinc-500 animate-pulse'
         : driveStatus === 'expired' || driveStatus === 'error'
           ? 'bg-amber-500'
           : null;
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-screen bg-[#fafaf9] text-[#111214] transition-colors dark:bg-[#0c0d10] dark:text-zinc-100">
       <div className="mx-auto flex min-h-screen max-w-[1440px]">
         {/* Desktop Sidebar */}
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-zinc-200/80 bg-white/80 px-4 py-5 backdrop-blur md:flex dark:border-zinc-800/80 dark:bg-zinc-900/60">
+        <aside className="hidden w-60 shrink-0 flex-col border-r border-stone-200/80 bg-white/90 px-4 py-5 backdrop-blur md:flex dark:border-zinc-800/80 dark:bg-[#141519]/90">
           <div className="mb-6 flex items-center gap-2.5 px-2">
             <BrandMark className="h-8 w-8 shrink-0 rounded-lg shadow-xs" />
             <div>
@@ -69,39 +69,50 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
                   key={item.id}
                   type="button"
                   onClick={() => onChangeView(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-colors ${
                     isActive
-                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100'
+                      ? 'bg-[#111214] font-semibold text-white dark:bg-zinc-100 dark:text-[#111214]'
+                      : 'text-zinc-600 hover:bg-stone-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === 'today' && openTodosCount > 0 && (
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        isActive ? 'opacity-80' : 'text-zinc-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {openTodosCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Mini Daily Status */}
-          <div className="mt-6 rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/60">
+          {/* Mini Daily Status — unified emerald for habits */}
+          <div className="mt-6 rounded-xl bg-stone-100/80 p-3.5 dark:bg-zinc-900/80">
             <div className="mb-2 flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              <span>오늘의 진행</span>
-              <span>
-                {habitSummary.completed}/{habitSummary.total} 습관
+              <span>오늘의 습관</span>
+              <span className="font-semibold text-zinc-800 tabular-nums dark:text-zinc-200">
+                {habitSummary.completed}/{habitSummary.total}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200/90 dark:bg-zinc-800">
               <div
-                className="h-full rounded-full bg-indigo-500 transition-all"
+                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
                 style={{ width: `${Math.round(habitSummary.ratio * 100)}%` }}
               />
             </div>
-            <div className="mt-2.5 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
+            <div className="mt-3 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
               <div className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                 <span>전체 남은 할일 {openTodosCount}개</span>
               </div>
-              <div className="pl-5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <div className="pl-5 text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
                 오늘 완료 {todayDueCompleted}/{todayDueTodos.length} (오늘 기한)
               </div>
             </div>
@@ -139,7 +150,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
         {/* Main Content Area */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Mobile Header */}
-          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-zinc-200/70 bg-white/80 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur-xl md:hidden dark:border-zinc-800/70 dark:bg-zinc-950/80">
+          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200/70 bg-[#fafaf9]/85 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur-xl md:hidden dark:border-zinc-800/70 dark:bg-[#0c0d10]/85">
             <div className="flex items-center gap-2.5">
               <BrandMark className="h-7 w-7 shrink-0 rounded-lg shadow-xs" />
               <span className="text-sm font-bold tracking-tight">
@@ -181,8 +192,8 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
         </div>
       </div>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid select-none grid-cols-5 border-t border-zinc-200/70 bg-white/85 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden dark:border-zinc-800/70 dark:bg-zinc-950/85">
+      {/* Mobile Bottom Tab Bar — Monochrome Active Pill */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid select-none grid-cols-5 border-t border-stone-200/80 bg-white/90 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden dark:border-zinc-800/80 dark:bg-[#141519]/90">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -191,15 +202,17 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
               key={item.id}
               type="button"
               onClick={() => onChangeView(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition active:scale-95 ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold transition active:scale-95 ${
                 isActive
-                  ? 'text-indigo-600 dark:text-indigo-400'
-                  : 'text-zinc-500 dark:text-zinc-400'
+                  ? 'text-[#111214] dark:text-zinc-100'
+                  : 'text-zinc-400 dark:text-zinc-500'
               }`}
             >
               <span
                 className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
-                  isActive ? 'bg-indigo-50 dark:bg-indigo-950/60' : ''
+                  isActive
+                    ? 'bg-[#111214] text-white dark:bg-zinc-100 dark:text-[#111214]'
+                    : ''
                 }`}
               >
                 <Icon className="h-4 w-4" />

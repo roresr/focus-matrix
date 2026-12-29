@@ -110,7 +110,7 @@ export function TodoModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="예: 주간 보고서 초안 작성"
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+              className="w-full rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-[#111214] focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300 dark:focus:bg-zinc-900"
             />
           </div>
 
@@ -134,7 +134,7 @@ export function TodoModal({
                   restoreArchivedDueDate(todo.id);
                   setDueDate(todo.archivedDueDate ?? '');
                 }}
-                className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                className="inline-flex items-center gap-1 font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
               >
                 <RotateCcw className="h-3 w-3" />
                 복원
@@ -151,7 +151,7 @@ export function TodoModal({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
+                className="w-full rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#111214] dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300"
               />
             </div>
             <div>
@@ -162,7 +162,7 @@ export function TodoModal({
                 type="time"
                 value={dueTime}
                 onChange={(e) => setDueTime(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
+                className="w-full rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#111214] dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300"
               />
             </div>
           </div>
@@ -176,7 +176,7 @@ export function TodoModal({
               value={memo}
               onChange={(e) => setMemo(e.target.value)}
               placeholder="세부 내용을 남겨두세요 (선택)"
-              className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+              className="w-full resize-none rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-[#111214] focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300 dark:focus:bg-zinc-900"
             />
           </div>
 

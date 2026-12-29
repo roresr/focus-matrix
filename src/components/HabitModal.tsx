@@ -100,7 +100,7 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="예: 영어 아티클 1편 읽기"
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+              className="w-full rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-[#111214] focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300 dark:focus:bg-zinc-900"
             />
           </div>
 
@@ -136,8 +136,8 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
                 onClick={() => setFrequency('daily')}
                 className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   frequency === 'daily'
-                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-300'
-                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50'
+                    ? 'border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
+                    : 'border-stone-200 text-zinc-600 hover:bg-stone-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50'
                 }`}
               >
                 매일 반복
@@ -147,8 +147,8 @@ export function HabitModal({ open, habit, onClose }: HabitModalProps) {
                 onClick={() => setFrequency('weekly_target')}
                 className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   frequency === 'weekly_target'
-                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-300'
-                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50'
+                    ? 'border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
+                    : 'border-stone-200 text-zinc-600 hover:bg-stone-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/50'
                 }`}
               >
                 주 몇 회 목표

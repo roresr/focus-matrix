@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -8,6 +8,7 @@ import {
   GripVertical,
   Plus,
   RotateCcw,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QUADRANT_META, QUADRANT_ORDER, QuadrantId, TodoItem, TodoQuadrant } from '../types';
@@ -34,8 +35,16 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
     q3: '',
     q4: '',
   });
+  const [openQuickAdd, setOpenQuickAdd] = useState<QuadrantId | null>(null);
+  const quickInputRef = useRef<HTMLInputElement | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverQuadrant, setDragOverQuadrant] = useState<TodoQuadrant | null>(null);
+
+  useEffect(() => {
+    if (openQuickAdd) {
+      quickInputRef.current?.focus();
+    }
+  }, [openQuickAdd]);
 
   const handleQuickSubmit = (e: React.FormEvent, quadrant: QuadrantId) => {
     e.preventDefault();
@@ -50,20 +59,22 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
     .sort((a, b) => Number(a.completed) - Number(b.completed));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-200/80 pb-5 dark:border-zinc-800/80">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">아이젠하워 매트릭스</h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            각 사분면 칸에서 바로 추가하거나, 카드를 드래그해 옮길 수 있습니다.
+          <p className="text-xs font-semibold tracking-wide text-zinc-400 dark:text-zinc-500">
+            우선순위 정리
           </p>
+          <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-[#111214] dark:text-zinc-100">
+            아이젠하워 매트릭스
+          </h2>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={toggleHideCompleted}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-stone-50 dark:border-zinc-800 dark:bg-[#141519] dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             {data.settings.hideCompleted ? (
               <>
@@ -81,15 +92,15 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
           <button
             type="button"
             onClick={() => onNewTodo('unassigned')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#111214] px-3.5 py-2 text-xs font-semibold text-white transition active:scale-95 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-[#111214] dark:hover:bg-zinc-200"
           >
             <Plus className="h-3.5 w-3.5" />
             새 할일
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Primary 2x2 Eisenhower Matrix Grid (Direct Add in Each Quadrant) */}
+      {/* Primary 2x2 Eisenhower Matrix Grid (On-Demand Quick Add + 1-Tap Reassign) */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {QUADRANT_ORDER.map((qid) => {
           const meta = QUADRANT_META[qid];
@@ -98,6 +109,7 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
             .sort((a, b) => Number(a.completed) - Number(b.completed));
 
           const isDragOver = dragOverQuadrant === qid;
+          const isQuickOpen = openQuickAdd === qid;
 
           return (
             <section
@@ -121,52 +133,73 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                 setDraggedId(null);
                 setDragOverQuadrant(null);
               }}
-              className={`flex min-h-[260px] flex-col rounded-2xl border bg-white p-4 shadow-xs transition dark:bg-zinc-900 ${
+              className={`flex min-h-[220px] flex-col rounded-2xl border bg-white p-4 transition dark:bg-[#141519] ${
                 isDragOver
-                  ? 'border-indigo-500 ring-2 ring-indigo-500/40 dark:border-indigo-400'
-                  : meta.borderClass
+                  ? 'border-[#111214] ring-2 ring-zinc-900/15 dark:border-zinc-200 dark:ring-zinc-100/20'
+                  : 'border-stone-200/80 dark:border-zinc-800/80'
               }`}
             >
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ${meta.badgeClass}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ${meta.badgeClass}`}
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
                     {meta.code} · {meta.title}
                   </span>
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span className="truncate text-xs text-zinc-400 dark:text-zinc-500">
                     {meta.subtitle}
                   </span>
                 </div>
-                <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  {items.filter((i) => !i.completed).length}
-                </span>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs font-bold text-zinc-400 tabular-nums dark:text-zinc-500">
+                    {items.filter((i) => !i.completed).length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenQuickAdd(isQuickOpen ? null : qid)}
+                    aria-label={isQuickOpen ? `${meta.code} 입력 닫기` : `${meta.code}에 할일 추가`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 ${
+                      isQuickOpen
+                        ? 'border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
+                        : 'border-stone-200 bg-[#fafaf9] text-zinc-600 hover:border-[#111214] hover:bg-[#111214] hover:text-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-100 dark:hover:bg-zinc-100 dark:hover:text-[#111214]'
+                    }`}
+                  >
+                    {isQuickOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
               </div>
 
-              {/* One-handed direct quadrant add form */}
-              <form onSubmit={(e) => handleQuickSubmit(e, qid)} className="mb-3 flex gap-1.5">
-                <input
-                  type="text"
-                  value={quickInputs[qid]}
-                  onChange={(e) => setQuickInputs((prev) => ({ ...prev, [qid]: e.target.value }))}
-                  placeholder={`${meta.code}에 바로 추가...`}
-                  className="min-w-0 flex-1 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3 py-2 text-xs text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
-                />
-                <button
-                  type="submit"
-                  aria-label={`${meta.code}에 할일 추가`}
-                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl bg-zinc-900 px-3 text-xs font-semibold text-white transition active:scale-95 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </form>
+              {/* On-demand direct quadrant add form */}
+              {isQuickOpen && (
+                <form onSubmit={(e) => handleQuickSubmit(e, qid)} className="mb-3 flex gap-1.5">
+                  <input
+                    ref={quickInputRef}
+                    type="text"
+                    value={quickInputs[qid]}
+                    onChange={(e) => setQuickInputs((prev) => ({ ...prev, [qid]: e.target.value }))}
+                    placeholder={`${meta.code}에 바로 추가...`}
+                    className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-[#fafaf9] px-3 py-2 text-[13px] text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-[#111214] focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300 dark:focus:bg-zinc-900"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl bg-[#111214] px-3 text-xs font-semibold text-white transition active:scale-95 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-[#111214] dark:hover:bg-zinc-200"
+                  >
+                    추가
+                  </button>
+                </form>
+              )}
 
-              <div className="flex-1 space-y-2 overflow-y-auto">
+              <div className="flex-1 space-y-1.5 overflow-y-auto">
                 {items.length === 0 ? (
-                  <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-zinc-200/80 text-xs text-zinc-400 dark:border-zinc-800">
-                    할일을 추가하거나 여기로 드래그하세요
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenQuickAdd(qid)}
+                    className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-stone-200 text-xs text-zinc-400 transition hover:border-stone-300 hover:text-zinc-600 dark:border-zinc-800 dark:hover:border-zinc-700 dark:hover:text-zinc-300"
+                  >
+                    + 눌러서 추가하거나 여기로 드래그하세요
+                  </button>
                 ) : (
                   items.map((todo) => {
                     const isOverdue = Boolean(
@@ -185,7 +218,7 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                           setDraggedId(null);
                           setDragOverQuadrant(null);
                         }}
-                        className={`group flex items-start gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/40 px-2.5 py-2 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:bg-zinc-800/50 ${
+                        className={`group flex items-start gap-2 rounded-xl bg-[#fafaf9] px-2.5 py-2.5 transition hover:bg-stone-100/80 dark:bg-zinc-950/60 dark:hover:bg-zinc-800/60 ${
                           draggedId === todo.id ? 'opacity-40' : ''
                         }`}
                       >
@@ -197,13 +230,13 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                           type="button"
                           onClick={() => toggleTodo(todo.id)}
                           aria-label="완료 체크"
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition ${
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[1.5px] transition ${
                             todo.completed
-                              ? 'border-indigo-500 bg-indigo-500 text-white'
-                              : 'border-zinc-300 bg-white hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900'
+                              ? 'animate-check-pop border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
+                              : 'border-stone-300 bg-white hover:border-[#111214] dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-300'
                           }`}
                         >
-                          {todo.completed && <Check className="h-3 w-3" />}
+                          {todo.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
                         </button>
 
                         <div className="min-w-0 flex-1">
@@ -214,38 +247,38 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                           >
                             <div className="flex flex-wrap items-center gap-1.5">
                               <p
-                                className={`text-xs font-medium leading-snug ${
+                                className={`text-[13.5px] font-medium leading-snug ${
                                   todo.completed
                                     ? 'text-zinc-400 line-through dark:text-zinc-500'
-                                    : 'text-zinc-800 dark:text-zinc-100'
+                                    : 'text-[#111214] dark:text-zinc-100'
                                 }`}
                               >
                                 {todo.title}
                               </p>
                               {todo.isSample && (
-                                <span className="rounded bg-zinc-200/70 px-1 py-0.2 text-[9px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                                <span className="rounded bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
                                   예시
                                 </span>
                               )}
                             </div>
                             {(todo.dueDate || todo.memo) && (
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                                 {todo.dueDate && (
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium ${
+                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium tabular-nums ${
                                       isOverdue
                                         ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                        : 'bg-zinc-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                                        : 'bg-stone-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
                                     }`}
                                   >
-                                    <Calendar className="h-2.5 w-2.5" />
+                                    <Calendar className="h-3 w-3" />
                                     {formatShortDate(todo.dueDate)}
                                     {todo.dueTime ? ` ${todo.dueTime}` : ''}
                                   </span>
                                 )}
                                 {todo.memo && (
                                   <span className="inline-flex items-center gap-1 text-zinc-400">
-                                    <FileText className="h-2.5 w-2.5" />
+                                    <FileText className="h-3 w-3" />
                                     메모
                                   </span>
                                 )}
@@ -254,21 +287,38 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                           </button>
 
                           {todo.archivedDueDate && (
-                            <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                            <div className="mt-1 flex items-center gap-1.5 text-[11px]">
                               <span className="text-zinc-500 dark:text-zinc-400">
                                 보관 ({formatShortDate(todo.archivedDueDate)})
                               </span>
                               <button
                                 type="button"
                                 onClick={() => restoreArchivedDueDate(todo.id)}
-                                className="inline-flex items-center gap-0.5 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                                className="inline-flex items-center gap-0.5 font-semibold text-zinc-700 hover:underline dark:text-zinc-300"
                               >
-                                <RotateCcw className="h-2.5 w-2.5" />
+                                <RotateCcw className="h-3 w-3" />
                                 복원
                               </button>
                             </div>
                           )}
                         </div>
+
+                        {/* 1-tap quadrant move (especially helpful on mobile touch screens) */}
+                        <select
+                          aria-label="사분면 이동"
+                          value={todo.quadrant}
+                          onChange={(e) =>
+                            moveTodoQuadrant(todo.id, e.target.value as TodoQuadrant)
+                          }
+                          className="shrink-0 rounded-lg border border-stone-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-zinc-500 outline-none transition hover:border-zinc-400 hover:text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-200"
+                        >
+                          {QUADRANT_ORDER.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {QUADRANT_META[opt].code}
+                            </option>
+                          ))}
+                          <option value="unassigned">미정</option>
+                        </select>
                       </div>
                     );
                   })
@@ -301,10 +351,10 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
             setDraggedId(null);
             setDragOverQuadrant(null);
           }}
-          className={`rounded-2xl border border-dashed bg-white p-4 shadow-xs transition dark:bg-zinc-900 ${
+          className={`rounded-2xl border border-dashed bg-white p-4 transition dark:bg-[#141519] ${
             dragOverQuadrant === 'unassigned'
-              ? 'border-indigo-500 ring-2 ring-indigo-500/40 dark:border-indigo-400'
-              : 'border-zinc-300 dark:border-zinc-700'
+              ? 'border-[#111214] ring-2 ring-zinc-900/15 dark:border-zinc-200 dark:ring-zinc-100/20'
+              : 'border-stone-300 dark:border-zinc-700'
           }`}
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -315,7 +365,7 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                 <span className={`h-1.5 w-1.5 rounded-full ${QUADRANT_META.unassigned.dotClass}`} />
                 미정 ({unassignedItems.filter((i) => !i.completed).length})
               </span>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
                 사분면을 아직 고르지 않은 항목 · 버튼이나 드래그로 바로 배치하세요
               </span>
             </div>
@@ -340,20 +390,20 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                     setDraggedId(null);
                     setDragOverQuadrant(null);
                   }}
-                  className="flex flex-col gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/40"
+                  className="flex flex-col gap-2 rounded-xl bg-[#fafaf9] p-3 dark:bg-zinc-950/60"
                 >
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2.5">
                     <button
                       type="button"
                       onClick={() => toggleTodo(todo.id)}
                       aria-label="완료 체크"
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition ${
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[1.5px] transition ${
                         todo.completed
-                          ? 'border-indigo-500 bg-indigo-500 text-white'
-                          : 'border-zinc-300 bg-white hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900'
+                          ? 'animate-check-pop border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
+                          : 'border-stone-300 bg-white hover:border-[#111214] dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-300'
                       }`}
                     >
-                      {todo.completed && <Check className="h-3 w-3" />}
+                      {todo.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
                     </button>
 
                     <button
@@ -362,17 +412,17 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                       className="min-w-0 flex-1 text-left"
                     >
                       <p
-                        className={`text-xs font-medium leading-snug ${
+                        className={`text-[13.5px] font-medium leading-snug ${
                           todo.completed
                             ? 'text-zinc-400 line-through dark:text-zinc-500'
-                            : 'text-zinc-800 dark:text-zinc-100'
+                            : 'text-[#111214] dark:text-zinc-100'
                         }`}
                       >
                         {todo.title}
                       </p>
                       {todo.dueDate && (
-                        <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-zinc-500">
-                          <Calendar className="h-2.5 w-2.5" />
+                        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                          <Calendar className="h-3 w-3" />
                           {formatShortDate(todo.dueDate)}
                         </span>
                       )}
@@ -380,13 +430,13 @@ export function MatrixView({ onNewTodo, onEditTodo }: MatrixViewProps) {
                   </div>
 
                   {/* 1-tap mobile assignment buttons */}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     {QUADRANT_ORDER.map((qid) => (
                       <button
                         key={qid}
                         type="button"
                         onClick={() => moveTodoQuadrant(todo.id, qid)}
-                        className="flex-1 rounded-md border border-zinc-200 bg-white py-1 text-[10px] font-semibold text-zinc-600 transition active:scale-95 hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                        className="flex-1 rounded-lg border border-stone-200 bg-white py-1 text-[11px] font-semibold text-zinc-600 transition active:scale-95 hover:border-[#111214] hover:bg-[#111214] hover:text-white dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-100 dark:hover:bg-zinc-100 dark:hover:text-[#111214]"
                       >
                         {QUADRANT_META[qid].code}
                       </button>
