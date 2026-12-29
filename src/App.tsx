@@ -239,13 +239,15 @@ function AppShell() {
         )}
       </Layout>
 
-      <TodoModal
-        open={todoModalState.open}
-        todo={todoModalState.todo}
-        defaultQuadrant={todoModalState.defaultQuadrant}
-        defaultDueDate={todoModalState.defaultDueDate}
-        onClose={closeTodoModal}
-      />
+      {todoModalState.open && (
+        <TodoModal
+          open
+          todo={todoModalState.todo}
+          defaultQuadrant={todoModalState.defaultQuadrant}
+          defaultDueDate={todoModalState.defaultDueDate}
+          onClose={closeTodoModal}
+        />
+      )}
 
       <HabitModal
         open={habitModalState.open}

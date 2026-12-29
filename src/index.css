@@ -77,7 +77,49 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-view-enter,
   .animate-splash-pop,
-  .animate-check-pop {
+  .animate-check-pop,
+  .move-picker[open] {
     animation: none;
   }
+}
+
+@layer components {
+  .view-header {
+    @apply flex flex-wrap items-end justify-between gap-3 border-b border-stone-200/80 pb-5 dark:border-zinc-800/80;
+  }
+
+  .view-label {
+    @apply text-xs font-semibold tracking-wide text-zinc-600 dark:text-zinc-400;
+  }
+
+  .view-title {
+    @apply mt-1 text-2xl font-extrabold tracking-tight text-[#111214] dark:text-zinc-100;
+  }
+
+  .move-picker[open] {
+    animation: view-enter 140ms ease-out;
+  }
+}
+
+@layer base {
+  button:enabled, summary { cursor: pointer; }
+  input::placeholder, textarea::placeholder { color: var(--color-zinc-500); }
+}
+
+/* Keep focus and touch sizing independent of component utility colors and sizes. */
+:root { --focus-color: #111214; }
+.dark { --focus-color: #f4f4f5; }
+
+:is(button, summary, select, input, textarea, a):focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, button * { transition: none; }
+  button:active { scale: none; }
 }

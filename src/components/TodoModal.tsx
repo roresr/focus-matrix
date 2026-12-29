@@ -88,7 +88,7 @@ export function TodoModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold">{todo ? '할일 수정' : '새 할일 추가'}</h3>
+          <h3 className="text-base font-semibold">{todo ? '할 일 수정' : '새 할 일 추가'}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -101,7 +101,7 @@ export function TodoModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-              할일 제목
+              할 일 제목
             </label>
             <input
               type="text"

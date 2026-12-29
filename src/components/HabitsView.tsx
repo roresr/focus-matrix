@@ -218,15 +218,11 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="view-header">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">습관 트래커</h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            이번 주 평균 달성률 <strong className="text-zinc-800 dark:text-zinc-200">{weeklyAvgRate}%</strong> ·
-            연속 스트릭을 이어가 보세요.
-          </p>
+          <p className="view-label">최근 7일 평균 달성률 {weeklyAvgRate}%</p>
+          <h2 className="view-title">습관 트래커</h2>
         </div>
-
         <button
           type="button"
           onClick={onNewHabit}
@@ -235,21 +231,21 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
           <Plus className="h-3.5 w-3.5" />
           새 습관
         </button>
-      </div>
+      </header>
 
-      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-3 sm:p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">이번 주 체크 보드</h3>
-            <p className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-              이름을 눌러 바로 수정 · 길게 눌러 선택 삭제
+            <h3 className="text-sm font-semibold">이번 주 기록</h3>
+            <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+              이름을 눌러 수정 · 길게 눌러 선택
             </p>
           </div>
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">일 ~ 토</span>
+          <span className="hidden lg:block text-xs text-zinc-500 dark:text-zinc-400">일 ~ 토</span>
         </div>
 
         {selectionMode && (
-          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-stone-300 bg-stone-100/90 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/80">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-300 bg-stone-100/90 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/80">
             <div className="flex items-center gap-2">
               <span className="font-bold text-[#111214] dark:text-zinc-100">
                 {checkedIds.length}개 선택
@@ -257,7 +253,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
               <button
                 type="button"
                 onClick={handleToggleSelectAll}
-                className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-700"
               >
                 {data.habits.length > 0 && data.habits.every((h) => checkedIds.includes(h.id))
                   ? '전체 해제'
@@ -268,7 +264,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
               <button
                 type="button"
                 onClick={exitSelectionMode}
-                className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-white/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-white/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 취소
               </button>
@@ -276,7 +272,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                 type="button"
                 disabled={checkedIds.length === 0}
                 onClick={handleDeleteSelected}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 삭제
@@ -291,8 +287,8 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <div className="min-w-[600px]">
-              <div className="mb-2 grid grid-cols-[1fr_repeat(7,44px)_88px] items-center gap-2 border-b border-zinc-100 pb-2 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+            <div className="min-w-0">
+              <div className="mb-2 hidden lg:grid grid-cols-[1fr_repeat(7,40px)_80px] items-center gap-1 px-1 border-b border-zinc-100 pb-2 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                 <span>습관</span>
                 {weekDates.map((dateKey) => {
                   const d = parseDateKey(dateKey);
@@ -300,14 +296,14 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                   return (
                     <div key={dateKey} className="text-center">
                       <span
-                        className={`block text-[11px] ${
+                        className={`block text-xs ${
                           isToday ? 'font-bold text-[#111214] dark:text-zinc-100' : ''
                         }`}
                       >
                         {WEEKDAY_LABELS[d.getDay()]}
                       </span>
                       <span
-                        className={`mt-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
+                        className={`mt-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-xs ${
                           isToday
                             ? 'bg-[#111214] font-bold text-white dark:bg-zinc-100 dark:text-[#111214]'
                             : 'text-zinc-500 dark:text-zinc-400'
@@ -349,7 +345,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                           toggleCheckedId(habit.id);
                         }
                       }}
-                      className={`grid select-none grid-cols-[1fr_repeat(7,44px)_88px] items-center gap-2 rounded-xl px-1.5 py-2.5 transition ${
+                      className={`grid select-none grid-cols-7 items-center gap-x-1 gap-y-2 rounded-xl py-4 lg:grid-cols-[1fr_repeat(7,40px)_80px] lg:px-1 lg:py-3 transition ${
                         isChecked
                           ? 'bg-stone-100 ring-1 ring-zinc-400 dark:bg-zinc-800/70 dark:ring-zinc-600'
                           : selectionMode
@@ -357,7 +353,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                             : ''
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2 pr-2">
+                      <div className="col-span-7 flex min-w-0 items-center gap-2 lg:col-span-1">
                         {selectionMode ? (
                           <span
                             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
@@ -408,12 +404,12 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                                 startInlineRename(habit);
                               }}
                               title="클릭해서 이름 변경"
-                              className="block max-w-full truncate rounded px-1 -ml-1 text-left text-sm font-medium transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              className="block max-w-full break-words rounded px-1 -ml-1 text-left text-sm font-medium transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
                             >
                               {habit.title}
                             </button>
                           )}
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                             <span>
                               {habit.frequency === 'daily'
                                 ? '매일'
@@ -430,6 +426,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                                 이번 주 {weekProgress.completed}/{weekProgress.target}
                               </span>
                             )}
+                            <span className="lg:hidden">· 연속 {streak.count}{streak.unit} · 30일 {monthStats.rate}%</span>
                           </div>
                         </div>
                         {!selectionMode && (
@@ -441,7 +438,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                               onEditHabit(habit);
                             }}
                             aria-label="습관 상세 수정"
-                            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                            className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -454,7 +451,10 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                         const isFuture = dateKey > today;
 
                         return (
-                          <div key={dateKey} className="flex justify-center">
+                          <div key={dateKey} className="flex flex-col items-center gap-1.5">
+                            <span className={`text-xs lg:hidden ${dateKey === today ? 'font-bold text-[#111214] dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}`}>
+                              {WEEKDAY_LABELS[parseDateKey(dateKey).getDay()]}
+                            </span>
                             <button
                               type="button"
                               data-no-longpress="true"
@@ -464,7 +464,9 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                                 toggleHabitLog(habit.id, dateKey);
                               }}
                               aria-label={`${habit.title} ${dateKey}`}
-                              className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs transition ${
+                              aria-pressed={done}
+                              aria-current={dateKey === today ? 'date' : undefined}
+                              className={`flex h-9 w-full max-w-10 items-center aria-[current=date]:ring-1 aria-[current=date]:ring-zinc-600 aria-[current=date]:ring-offset-1 dark:aria-[current=date]:ring-zinc-200 dark:ring-offset-zinc-900 justify-center rounded-lg border text-xs transition ${
                                 !scheduled || isFuture
                                   ? 'cursor-default border-transparent bg-zinc-100/60 text-zinc-300 dark:bg-zinc-800/30 dark:text-zinc-700'
                                   : done
@@ -483,13 +485,13 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                         );
                       })}
 
-                      <div className="text-right">
+                      <div className="hidden text-right lg:block">
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                           <Flame className="h-3.5 w-3.5" />
                           {streak.count}
                           {streak.unit}
                         </span>
-                        <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className="block text-xs text-zinc-500 dark:text-zinc-400">
                           {monthStats.rate}%
                         </span>
                       </div>
@@ -502,11 +504,11 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
         )}
       </section>
 
-      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-3 sm:p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">최근 12주 활동 잔디</h3>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               하루에 완료한 습관 비율이 높을수록 짙어집니다.
             </p>
           </div>
@@ -514,7 +516,8 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
           <select
             value={selectedHabitFilter}
             onChange={(e) => setSelectedHabitFilter(e.target.value)}
-            className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            aria-label="습관 기록 필터"
+            className="max-w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
           >
             <option value="all">전체 습관 합산</option>
             {data.habits.map((h) => (
@@ -526,8 +529,8 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
         </div>
 
         <div className="overflow-x-auto pb-1">
-          <div className="inline-flex items-start gap-1.5">
-            <div className="grid grid-rows-7 gap-1.5 pr-1 text-[10px] text-zinc-400">
+          <div className="grid grid-cols-[auto_repeat(12,minmax(0,1fr))] items-start gap-1 p-0.5 sm:gap-1.5">
+            <div className="grid grid-rows-7 gap-1.5 pr-1 text-xs text-zinc-500 dark:text-zinc-400">
               {WEEKDAY_LABELS.map((wd) => (
                 <span key={wd} className="flex h-4 items-center">
                   {wd}
@@ -543,7 +546,7 @@ export function HabitsView({ onNewHabit, onEditHabit }: HabitsViewProps) {
                     <div
                       key={dateKey}
                       title={cell.label}
-                      className={`h-4 w-4 rounded-[4px] transition-transform hover:scale-110 ${cell.bg} ${
+                      className={`h-4 w-full rounded-[4px] transition-transform hover:scale-105 ${cell.bg} ${
                         dateKey === today ? 'ring-1 ring-[#111214] ring-offset-1 dark:ring-zinc-200 dark:ring-offset-zinc-900' : ''
                       }`}
                     />

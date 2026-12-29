@@ -34,7 +34,7 @@ export function QuadrantChips({ value, onChange, compact = false }: QuadrantChip
   };
 
   const meta = QUADRANT_META[value];
-  const padClass = compact ? 'px-2.5 py-1 text-[11px] min-h-[30px]' : 'px-3 py-1.5 text-xs min-h-[34px]';
+  const padClass = compact ? 'px-2 py-1 text-xs min-h-[34px]' : 'px-3 py-1.5 text-xs min-h-[34px]';
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -81,7 +81,7 @@ export function QuadrantChips({ value, onChange, compact = false }: QuadrantChip
         className={`ml-auto inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${meta.badgeClass}`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-        {value === 'unassigned' ? '미정 (미선택)' : `${meta.code} · ${meta.shortLabel}`}
+        {value === 'unassigned' ? '미정' : `${meta.code} · ${meta.shortLabel}`}
       </span>
     </div>
   );

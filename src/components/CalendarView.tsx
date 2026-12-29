@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   Calendar as CalendarIcon,
@@ -8,7 +8,6 @@ import {
   Clock,
   ExternalLink,
   GripVertical,
-  Move,
   Plus,
   RefreshCw,
   Sparkles,
@@ -34,6 +33,7 @@ import {
   isHabitDoneOn,
   isHabitScheduledOn,
   parseDateKey,
+  toDateKey,
 } from '../utils/date';
 
 interface CalendarViewProps {
@@ -64,7 +64,8 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
   const today = getTodayKey();
 
   const [mode, setMode] = useState<'month' | 'week'>('month');
-  const [cursorDate, setCursorDate] = useState<string>(today);
+  const calendarRef = useRef<HTMLElement>(null);
+  const agendaRef = useRef<HTMLElement>(null);
   const [selectedDate, setSelectedDate] = useState<string>(today);
 
   // Desktop Drag-and-Drop state
@@ -79,12 +80,12 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
   const [panelTitle, setPanelTitle] = useState('');
   const [panelQuadrant, setPanelQuadrant] = useState<TodoQuadrant>('unassigned');
 
-  const cursorParsed = parseDateKey(cursorDate);
+  const cursorParsed = parseDateKey(selectedDate);
   const cursorYear = cursorParsed.getFullYear();
   const cursorMonth = cursorParsed.getMonth();
 
   const monthCells = useMemo(() => getMonthGrid(cursorYear, cursorMonth), [cursorYear, cursorMonth]);
-  const weekCells = useMemo(() => getWeekDates(cursorDate), [cursorDate]);
+  const weekCells = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
 
   const visibleStart = mode === 'month' ? monthCells[0] : weekCells[0];
   const visibleEnd = mode === 'month' ? monthCells[monthCells.length - 1] : weekCells[6];
@@ -165,19 +166,22 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
   );
 
   const handleNavigate = (direction: -1 | 1) => {
-    if (mode === 'month') {
-      const next = new Date(cursorYear, cursorMonth + direction, 1);
-      const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
-      setCursorDate(nextKey);
-    } else {
-      setCursorDate(addDays(cursorDate, direction * 7));
+    if (mode === 'week') {
+      setSelectedDate(addDays(selectedDate, direction * 7));
+      return;
     }
+    // The visible period and both add forms always share a single anchor.
+    const first = toDateKey(new Date(cursorYear, cursorMonth + direction, 1));
+    setSelectedDate(first.slice(0, 7) === today.slice(0, 7) ? today : first);
   };
 
-  const handleJumpToday = () => {
-    setCursorDate(today);
-    setSelectedDate(today);
-  };
+  const handleJumpToday = () => setSelectedDate(today);
+
+  useEffect(() => {
+    if (movingItem && window.matchMedia('(max-width: 1023px)').matches) {
+      calendarRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [movingItem]);
 
   const handleDateCellClick = (dateKey: string) => {
     if (movingItem) {
@@ -187,10 +191,17 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
         void moveGoogleEventToDate(movingItem.event, dateKey);
       }
       setMovingItem(null);
-      setSelectedDate(dateKey);
-      return;
     }
     setSelectedDate(dateKey);
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      // Expose the first row above the fixed tab bar without losing the calendar.
+      requestAnimationFrame(() => {
+        const top = agendaRef.current?.getBoundingClientRect().top;
+        if (top !== undefined && top > window.innerHeight - 260) {
+          window.scrollBy({ top: top - window.innerHeight + 260 });
+        }
+      });
+    }
   };
 
   const startTodoDrag = (e: React.DragEvent, todoId: string) => {
@@ -260,9 +271,12 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-xl font-bold tracking-tight">{headerTitle}</h2>
+      <div className="view-header">
+        <div className="flex w-full flex-wrap items-end justify-between gap-2 sm:w-auto sm:gap-3">
+          <div>
+            <p className="view-label">일정 관리</p>
+            <h2 className="view-title">{headerTitle}</h2>
+          </div>
 
           <div className="flex items-center rounded-xl border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
             <button
@@ -290,11 +304,6 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
             </button>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300">
-            <Move className="h-3 w-3" />
-            드래그 또는 이동 버튼으로 날짜 변경
-          </span>
-
           {isGoogleConnected && (
             <button
               type="button"
@@ -307,11 +316,12 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto">
           <div className="flex rounded-xl border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
             <button
               type="button"
               onClick={() => setMode('month')}
+              aria-pressed={mode === 'month'}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 mode === 'month'
                   ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
@@ -323,6 +333,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
             <button
               type="button"
               onClick={() => setMode('week')}
+              aria-pressed={mode === 'week'}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 mode === 'week'
                   ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
@@ -353,11 +364,11 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
 
       {/* Tap-to-Move Banner */}
       {movingItem && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-300 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-900 shadow-xs dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-100">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-300 bg-zinc-50 px-4 py-2.5 text-xs text-zinc-900 shadow-xs dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-100">
           <div className="flex min-w-0 items-center gap-2">
-            <ArrowRightLeft className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <span className="truncate">
-              <strong>&ldquo;{movingItem.title}&rdquo;</strong> — 이동할 날짜를 달력에서 눌러주세요.
+            <ArrowRightLeft className="h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-400" />
+            <span className="line-clamp-2 break-all">
+              <strong>&ldquo;{movingItem.title}&rdquo;</strong> 이동할 날짜를 선택하세요.
             </span>
           </div>
           <button
@@ -371,12 +382,13 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
       )}
 
       {/* Main Layout: Calendar + Right Detail Panel */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,32%)] lg:gap-5">
         {/* Calendar Surface */}
         <section
-          className={`overflow-hidden rounded-2xl border bg-white shadow-xs lg:col-span-8 dark:bg-zinc-900 ${
+          ref={calendarRef}
+          className={`scroll-mt-32 overflow-hidden rounded-2xl border bg-white shadow-xs dark:bg-zinc-900 ${
             movingItem
-              ? 'border-indigo-400 ring-2 ring-indigo-500/30 dark:border-indigo-600'
+              ? 'border-zinc-400 ring-2 ring-zinc-500/30 dark:border-zinc-600'
               : 'border-zinc-200/80 dark:border-zinc-800'
           }`}
         >
@@ -389,7 +401,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                   idx === 0
                     ? 'text-rose-500'
                     : idx === 6
-                      ? 'text-indigo-500'
+                      ? 'text-zinc-500'
                       : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
@@ -398,8 +410,49 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
             ))}
           </div>
 
+          {/* Narrow screens use the shared agenda below for full titles and times. */}
+          <div className="grid grid-cols-7 gap-y-1 py-2 xl:hidden">
+            {(mode === 'month' ? monthCells : weekCells).map((dateKey) => {
+              const date = parseDateKey(dateKey);
+              const local = eventsByDate[dateKey] ?? [];
+              const count = local.length + (googleEventsByDate[dateKey]?.length ?? 0);
+              const selected = selectedDate === dateKey;
+              return (
+                <button
+                  key={dateKey}
+                  type="button"
+                  aria-label={`${formatKoreanDate(dateKey)} 일정 ${count}개`}
+                  aria-pressed={selected}
+                  aria-current={dateKey === today ? 'date' : undefined}
+                  onClick={() => handleDateCellClick(dateKey)}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDropTargetDate(dateKey);
+                  }}
+                  onDragLeave={() => setDropTargetDate(null)}
+                  onDrop={(event) => handleDropOnDate(event, dateKey)}
+                  className={`flex h-12 flex-col items-center rounded-xl text-sm tabular-nums transition-colors ${
+                    dropTargetDate === dateKey ? 'ring-2 ring-inset ring-zinc-500' : selected ? 'bg-stone-100 dark:bg-zinc-800' : 'hover:bg-stone-50 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <span className={`grid size-7 place-items-center rounded-full ${
+                    selected ? 'bg-[#111214] font-bold text-white dark:bg-white dark:text-zinc-950'
+                      : dateKey === today ? 'font-bold ring-1 ring-inset ring-current'
+                      : mode === 'month' && date.getMonth() !== cursorMonth ? 'text-zinc-500 dark:text-zinc-400' : ''
+                  }`}>{date.getDate()}</span>
+                  {count > 0 && (
+                    <span className="flex items-center gap-1 text-xs font-semibold">
+                      <span className={`size-1.5 rounded-full ${local.length ? QUADRANT_META[local[0].quadrant].dotClass : 'bg-sky-500'}`} />
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           {mode === 'month' ? (
-            <div className="grid grid-cols-7 divide-x divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
+            <div className="hidden grid-cols-7 xl:grid divide-x divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
               {monthCells.map((dateKey) => {
                 const d = parseDateKey(dateKey);
                 const isCurrentMonth = d.getMonth() === cursorMonth;
@@ -433,30 +486,30 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                     onDrop={(e) => handleDropOnDate(e, dateKey)}
                     className={`min-h-[98px] cursor-pointer p-1.5 transition sm:min-h-[118px] ${
                       isDropTarget
-                        ? 'bg-indigo-50/80 ring-2 ring-inset ring-indigo-500 dark:bg-indigo-950/50'
+                        ? 'bg-zinc-50/80 ring-2 ring-inset ring-zinc-500 dark:bg-zinc-950/50'
                         : movingItem
-                          ? 'hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
+                          ? 'hover:bg-zinc-50/60 dark:hover:bg-zinc-950/30'
                           : isSelected
                             ? 'bg-zinc-50/90 ring-1 ring-inset ring-zinc-400 dark:bg-zinc-800/50 dark:ring-zinc-600'
                             : isCurrentMonth
                               ? 'bg-white hover:bg-zinc-50/60 dark:bg-zinc-900 dark:hover:bg-zinc-800/30'
-                              : 'bg-zinc-50/50 text-zinc-400 dark:bg-zinc-950/40 dark:text-zinc-600'
+                              : 'bg-zinc-50/50 text-zinc-500 dark:bg-zinc-950/40 dark:text-zinc-400'
                     }`}
                   >
                     <div className="mb-1 flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${
                           isToday
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-[#111214] text-white dark:bg-white dark:text-zinc-950'
                             : isCurrentMonth
                               ? 'text-zinc-700 dark:text-zinc-200'
-                              : 'text-zinc-400 dark:text-zinc-600'
+                              : 'text-zinc-500 dark:text-zinc-400'
                         }`}
                       >
                         {d.getDate()}
                       </span>
 
-                      {habitSum.total > 0 && dateKey <= today && (
+                      {habitSum.completed > 0 && dateKey <= today && (
                         <span
                           title={`습관 ${habitSum.completed}/${habitSum.total} 완료`}
                           className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
@@ -549,7 +602,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-7 divide-x divide-zinc-200/70 dark:divide-zinc-800/80">
+            <div className="hidden grid-cols-7 xl:grid divide-x divide-zinc-200/70 dark:divide-zinc-800/80">
               {weekCells.map((dateKey) => {
                 const d = parseDateKey(dateKey);
                 const isToday = dateKey === today;
@@ -574,11 +627,11 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                       }
                     }}
                     onDrop={(e) => handleDropOnDate(e, dateKey)}
-                    className={`flex min-h-[380px] cursor-pointer flex-col p-2 transition ${
+                    className={`flex min-w-0 min-h-[380px] cursor-pointer flex-col p-2 transition ${
                       isDropTarget
-                        ? 'bg-indigo-50/80 ring-2 ring-inset ring-indigo-500 dark:bg-indigo-950/50'
+                        ? 'bg-zinc-50/80 ring-2 ring-inset ring-zinc-500 dark:bg-zinc-950/50'
                         : movingItem
-                          ? 'hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
+                          ? 'hover:bg-zinc-50/60 dark:hover:bg-zinc-950/30'
                           : isSelected
                             ? 'bg-zinc-50/90 ring-1 ring-inset ring-zinc-400 dark:bg-zinc-800/50 dark:ring-zinc-600'
                             : 'bg-white hover:bg-zinc-50/60 dark:bg-zinc-900 dark:hover:bg-zinc-800/30'
@@ -587,12 +640,12 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                     <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2 dark:border-zinc-800">
                       <span
                         className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                          isToday ? 'bg-indigo-600 text-white' : 'text-zinc-700 dark:text-zinc-200'
+                          isToday ? 'bg-[#111214] text-white dark:bg-white dark:text-zinc-950' : 'text-zinc-700 dark:text-zinc-200'
                         }`}
                       >
                         {d.getDate()}
                       </span>
-                      {habitSum.total > 0 && (
+                      {habitSum.completed > 0 && (
                         <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                           {habitSum.completed}/{habitSum.total}
                         </span>
@@ -622,11 +675,11 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                               ev.completed ? 'opacity-50 line-through' : ''
                             } ${draggingKey === ev.id ? 'opacity-40' : ''}`}
                           >
-                            <div className="flex items-center justify-between gap-1 text-[10px] font-semibold opacity-80">
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold opacity-80">
                               <span>{meta.code}</span>
                               {ev.time && <span>{ev.time}</span>}
                             </div>
-                            <p className="mt-0.5 line-clamp-2 font-medium leading-snug">{ev.title}</p>
+                            <p className="mt-0.5 line-clamp-2 break-words font-medium leading-snug">{ev.title}</p>
                           </div>
                         );
                       })}
@@ -649,11 +702,11 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                             draggingKey === `${GCAL_DRAG_PREFIX}${gev.id}` ? 'opacity-40' : ''
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
                             <span>Google</span>
                             {gev.time && <span>{gev.time}</span>}
                           </div>
-                          <p className="mt-0.5 line-clamp-2 font-medium leading-snug">{gev.title}</p>
+                          <p className="mt-0.5 line-clamp-2 break-words font-medium leading-snug">{gev.title}</p>
                         </div>
                       ))}
 
@@ -671,14 +724,14 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
         </section>
 
         {/* Right Detail Panel + Draggable/Movable Backlog */}
-        <aside className="space-y-4 lg:col-span-4">
-          <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <aside ref={agendaRef} className="min-w-0 space-y-4">
+          <div className="flex flex-col rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                <p className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
                   선택한 날짜
                 </p>
-                <h3 className="text-sm font-bold">{formatKoreanDate(selectedDate)}</h3>
+                <h3 aria-live="polite" className="text-base font-bold">{formatKoreanDate(selectedDate)}</h3>
               </div>
               {selectedDate !== today && (
                 <button
@@ -691,33 +744,14 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
               )}
             </div>
 
-            <form onSubmit={handlePanelQuickAdd} className="mb-4 space-y-2">
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={panelTitle}
-                  onChange={(e) => setPanelTitle(e.target.value)}
-                  placeholder="이 날짜에 할일 추가..."
-                  className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
-                />
-                <button
-                  type="submit"
-                  className="rounded-xl bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <QuadrantChips value={panelQuadrant} onChange={setPanelQuadrant} compact />
-            </form>
-
             {/* Selected Date Todos */}
             <div className="mb-4">
               <h4 className="mb-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                할일 ({selectedTodos.length})
+                할 일 ({selectedTodos.length})
               </h4>
               {selectedTodos.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-zinc-200 py-4 text-center text-xs text-zinc-400 dark:border-zinc-800">
-                  등록된 할일이 없습니다.
+                  등록된 할 일이 없습니다.
                 </p>
               ) : (
                 <ul className="space-y-1.5">
@@ -730,19 +764,21 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                         draggable
                         onDragStart={(e) => startTodoDrag(e, todo.id)}
                         onDragEnd={endBlockDrag}
-                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition ${
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 max-[360px]:flex-wrap transition ${
                           isMoving
-                            ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-400 dark:bg-indigo-950/40'
+                            ? 'border-zinc-500 bg-zinc-50/70 dark:border-zinc-400 dark:bg-zinc-950/40'
                             : 'border-zinc-200/80 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50'
                         }`}
                       >
-                        <GripVertical className="hidden h-3.5 w-3.5 shrink-0 cursor-grab text-zinc-300 sm:block dark:text-zinc-600" />
+                        <GripVertical className="hidden h-3.5 w-3.5 shrink-0 cursor-grab text-zinc-300 xl:block dark:text-zinc-600" />
                         <button
                           type="button"
                           onClick={() => toggleTodo(todo.id)}
+                          aria-label={`${todo.title} 완료`}
+                          aria-pressed={todo.completed}
                           className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
                             todo.completed
-                              ? 'border-indigo-500 bg-indigo-500 text-white'
+                              ? 'border-[#111214] bg-[#111214] text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-[#111214]'
                               : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'
                           }`}
                         >
@@ -751,11 +787,11 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                         <button
                           type="button"
                           onClick={() => onEditTodo(todo)}
-                          className="min-w-0 flex-1 text-left"
+                          className="min-w-0 flex-1 text-left max-[360px]:basis-3/4"
                         >
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`truncate text-xs font-medium ${
+                              className={`min-w-0 break-words text-sm font-medium ${
                                 todo.completed ? 'text-zinc-400 line-through' : ''
                               }`}
                             >
@@ -768,7 +804,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                             </span>
                           </div>
                           {todo.dueTime && (
-                            <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-zinc-500">
+                            <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400">
                               <Clock className="h-2.5 w-2.5" />
                               {todo.dueTime}
                             </span>
@@ -784,9 +820,9 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                                 : { kind: 'todo', id: todo.id, title: todo.title },
                             )
                           }
-                          className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition ${
+                          className={`ml-auto inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-semibold transition ${
                             isMoving
-                              ? 'bg-indigo-600 text-white'
+                              ? 'bg-[#111214] text-white dark:bg-white dark:text-zinc-950'
                               : 'text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800'
                           }`}
                         >
@@ -808,6 +844,26 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
               )}
             </div>
 
+            <form onSubmit={handlePanelQuickAdd} className="mb-4 space-y-2">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={panelTitle}
+                  onChange={(e) => setPanelTitle(e.target.value)}
+                  placeholder="이 날짜에 할 일 추가..."
+                  className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-400 dark:focus:bg-zinc-900"
+                />
+                <button
+                  type="submit"
+                  aria-label="선택한 날짜에 추가"
+                  className="rounded-xl bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <QuadrantChips value={panelQuadrant} onChange={setPanelQuadrant} compact />
+            </form>
+
             {/* External Google Calendar Events for Selected Date */}
             {isGoogleConnected && (
               <div className="mb-4">
@@ -816,7 +872,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                   Google 캘린더 일정 ({selectedGoogleEvents.length})
                 </h4>
                 {selectedGoogleEvents.length === 0 ? (
-                  <p className="text-xs text-zinc-400">이 날짜의 Google 캘린더 일정이 없습니다.</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">이 날짜의 Google 캘린더 일정이 없습니다.</p>
                 ) : (
                   <ul className="space-y-1.5">
                     {selectedGoogleEvents.map((gev) => {
@@ -827,7 +883,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                           draggable
                           onDragStart={(e) => startGoogleEventDrag(e, gev.id)}
                           onDragEnd={endBlockDrag}
-                          className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition ${
+                          className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 max-[360px]:flex-wrap transition ${
                             isMoving
                               ? 'border-sky-500 bg-sky-50/80 dark:border-sky-400 dark:bg-sky-950/40'
                               : 'border-sky-200/80 bg-sky-50/40 dark:border-sky-900/50 dark:bg-sky-950/20'
@@ -837,7 +893,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                             G
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-100">
+                            <p className="break-words text-sm font-medium text-zinc-800 dark:text-zinc-100">
                               {gev.title}
                             </p>
                             <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
@@ -854,7 +910,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                                   : { kind: 'gcal', event: gev, title: gev.title },
                               )
                             }
-                            className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold transition ${
+                            className={`ml-auto inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-semibold transition ${
                               isMoving
                                 ? 'bg-sky-600 text-white'
                                 : 'text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-900/50'
@@ -886,10 +942,10 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
             <div>
               <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
-                습관 체크 ({selectedHabits.length})
+                습관 체크 ({selectedHabits.length}){selectedDate > today && ' · 당일부터 기록 가능'}
               </h4>
               {selectedHabits.length === 0 ? (
-                <p className="text-xs text-zinc-400">예정된 습관이 없습니다.</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">예정된 습관이 없습니다.</p>
               ) : (
                 <ul className="space-y-1.5">
                   {selectedHabits.map((habit) => {
@@ -899,6 +955,8 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                         <button
                           type="button"
                           onClick={() => toggleHabitLog(habit.id, selectedDate)}
+                          disabled={selectedDate > today}
+                          aria-pressed={done}
                           className={`flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition ${
                             done
                               ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/50 dark:bg-emerald-950/30'
@@ -918,7 +976,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                             className="h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: habit.color }}
                           />
-                          <span className={`truncate font-medium ${done ? 'text-zinc-400 line-through' : ''}`}>
+                          <span className={`min-w-0 break-words font-medium ${done ? 'text-zinc-400 line-through' : ''}`}>
                             {habit.title}
                           </span>
                         </button>
@@ -944,18 +1002,18 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
             onDrop={handleDropOnBacklog}
             className={`rounded-2xl border bg-white p-4 shadow-xs transition dark:bg-zinc-900 ${
               dropOverBacklog
-                ? 'border-indigo-500 ring-2 ring-indigo-500/40'
+                ? 'border-zinc-500 ring-2 ring-zinc-500/40'
                 : 'border-zinc-200/80 dark:border-zinc-800'
             }`}
           >
             <div className="mb-2 flex items-center justify-between">
-              <h4 className="text-xs font-semibold">날짜 미지정 할일 ({unscheduledTodos.length})</h4>
+              <h4 className="text-xs font-semibold">날짜 미지정 할 일 ({unscheduledTodos.length})</h4>
               <span className="text-[10px] text-zinc-400">드래그 또는 이동</span>
             </div>
 
             {unscheduledTodos.length === 0 ? (
               <p className="rounded-xl border border-dashed border-zinc-200 py-4 text-center text-[11px] text-zinc-400 dark:border-zinc-800">
-                모든 미완료 할일에 날짜가 지정되어 있습니다.
+                모든 미완료 할 일에 날짜가 지정되어 있습니다.
               </p>
             ) : (
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
@@ -970,13 +1028,13 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                       onDragEnd={endBlockDrag}
                       className={`flex cursor-grab items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition active:cursor-grabbing ${meta.blockClass} ${
                         draggingKey === todo.id ? 'opacity-40' : ''
-                      } ${isMoving ? 'ring-2 ring-indigo-500' : ''}`}
+                      } ${isMoving ? 'ring-2 ring-zinc-500' : ''}`}
                     >
                       <GripVertical className="hidden h-3.5 w-3.5 shrink-0 opacity-60 sm:block" />
                       <button
                         type="button"
                         onClick={() => onEditTodo(todo)}
-                        className="min-w-0 flex-1 truncate text-left font-medium"
+                        className="min-w-0 flex-1 break-words text-left font-medium"
                       >
                         {todo.title}
                       </button>
@@ -991,7 +1049,7 @@ export function CalendarView({ onNewTodo, onEditTodo }: CalendarViewProps) {
                           )
                         }
                         className={`inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                          isMoving ? 'bg-indigo-600 text-white' : 'bg-white/70 dark:bg-zinc-900/60'
+                          isMoving ? 'bg-[#111214] text-white dark:bg-white dark:text-zinc-950' : 'bg-white/70 dark:bg-zinc-900/60'
                         }`}
                       >
                         <ArrowRightLeft className="h-2.5 w-2.5" />

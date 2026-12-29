@@ -37,6 +37,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
   const openTodosCount = data.todos.filter((t) => !t.completed).length;
   const todayDueTodos = data.todos.filter((t) => t.dueDate === today);
   const todayDueCompleted = todayDueTodos.filter((t) => t.completed).length;
+  const todayRemaining = todayDueTodos.length - todayDueCompleted;
 
   const driveDotClass =
     driveStatus === 'synced'
@@ -56,7 +57,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
             <BrandMark className="h-8 w-8 shrink-0 rounded-lg shadow-xs" />
             <div>
               <h1 className="text-sm font-bold tracking-tight">포커스 매트릭스</h1>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">할일 · 습관 · 캘린더 · 메모</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">할 일 · 습관 · 캘린더 · 메모</p>
             </div>
           </div>
 
@@ -68,6 +69,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => onChangeView(item.id)}
                   className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-colors ${
                     isActive
@@ -79,13 +81,13 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
                     <Icon className="h-4 w-4" />
                     <span>{item.label}</span>
                   </span>
-                  {item.id === 'today' && openTodosCount > 0 && (
+                  {item.id === 'today' && todayRemaining > 0 && (
                     <span
-                      className={`text-[11px] font-semibold tabular-nums ${
-                        isActive ? 'opacity-80' : 'text-zinc-400 dark:text-zinc-500'
+                      className={`text-xs font-semibold tabular-nums ${
+                        isActive ? 'opacity-80' : 'text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
-                      {openTodosCount}
+                      {todayRemaining}
                     </span>
                   )}
                 </button>
@@ -110,10 +112,10 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
             <div className="mt-3 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
               <div className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                <span>전체 남은 할일 {openTodosCount}개</span>
+                <span>전체 남은 할 일 {openTodosCount}개</span>
               </div>
-              <div className="pl-5 text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
-                오늘 완료 {todayDueCompleted}/{todayDueTodos.length} (오늘 기한)
+              <div className="pl-5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+                오늘 완료 {todayDueCompleted}/{todayDueTodos.length}
               </div>
             </div>
           </div>
@@ -201,11 +203,12 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
             <button
               key={item.id}
               type="button"
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onChangeView(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold transition active:scale-95 ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-xs font-semibold transition active:scale-95 ${
                 isActive
                   ? 'text-[#111214] dark:text-zinc-100'
-                  : 'text-zinc-400 dark:text-zinc-500'
+                  : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
               <span
@@ -225,7 +228,7 @@ export function Layout({ activeView, onChangeView, onOpenBackup, children }: Lay
 
       {/* Toast Banner */}
       {toast && (
-        <div className="fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 rounded-xl border border-zinc-200 bg-zinc-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg md:bottom-6 dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900">
+        <div role="status" className="pointer-events-none fixed right-4 max-w-[calc(100vw-2rem)] bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 rounded-xl border border-zinc-200 bg-zinc-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg md:bottom-6 dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900">
           {toast}
         </div>
       )}

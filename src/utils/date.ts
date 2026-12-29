@@ -34,7 +34,9 @@ export function getMonthGrid(year: number, monthIndexZeroBased: number): string[
   const startOffset = firstDay.getDay();
   const startDate = new Date(year, monthIndexZeroBased, 1 - startOffset);
   const cells: string[] = [];
-  for (let i = 0; i < 42; i++) {
+  const daysInMonth = new Date(year, monthIndexZeroBased + 1, 0).getDate();
+  const gridSize = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+  for (let i = 0; i < gridSize; i++) {
     const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
     cells.push(toDateKey(d));
   }

@@ -23,6 +23,7 @@ import {
 } from '../services/googleDrive';
 import {
   AppData,
+  QUADRANT_META,
   GoogleCalendarEvent,
   HabitItem,
   NoteColor,
@@ -378,7 +379,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDriveError(err.message);
       } else {
         setCalendarSyncError(
-          err instanceof Error ? err.message : 'Google 캘린더에 할일을 반영하지 못했습니다.',
+          err instanceof Error ? err.message : 'Google 캘린더에 할 일을 반영하지 못했습니다.',
         );
       }
     }
@@ -949,7 +950,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: Date.now(),
         todos: prev.todos.map((t) => (t.id === id ? { ...t, quadrant } : t)),
       }));
-      showToast(quadrant === 'unassigned' ? '사분면을 미정으로 옮겼어요.' : '할일 사분면을 이동했어요.');
+      showToast(`${QUADRANT_META[existing.quadrant].code} → ${QUADRANT_META[quadrant].code} 이동 완료`);
       if (updated.googleEventId && updated.dueDate) {
         void syncTodoToGoogle(updated);
       }
