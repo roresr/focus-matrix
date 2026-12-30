@@ -279,7 +279,7 @@ export function NotesView({ initialNoteId, onConsumeInitialNote }: NotesViewProp
         </span>
       </header>
 
-      <div className={`grid gap-4 lg:items-start ${data.notes.length ? 'lg:grid-cols-[330px_1fr]' : 'mx-auto max-w-xl'}`}>
+      <div className={`grid grid-cols-1 gap-4 lg:items-start ${data.notes.length ? 'lg:grid-cols-[330px_1fr]' : 'mx-auto max-w-xl'}`}>
         <div className={`space-y-3 ${mobileEditing ? 'hidden lg:block' : 'block'}`}>
           <form onSubmit={handleQuickAdd} className="rounded-2xl border border-stone-200 bg-white p-3 focus-within:border-zinc-500 dark:border-zinc-700 dark:bg-[#141519]">
             <input
@@ -423,7 +423,7 @@ export function NotesView({ initialNoteId, onConsumeInitialNote }: NotesViewProp
                             {formatNoteDate(note.updatedAt)}
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        <p className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                           {getNotePreview(note)}
                         </p>
                       </div>
