@@ -5,7 +5,6 @@ import {
   CloudOff,
   Copy,
   Download,
-  KeyRound,
   Link2,
   RefreshCw,
   RotateCcw,
@@ -14,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { fetchPersonalSyncToken, fetchServerSetupRefreshToken } from '../services/googleDrive';
+import { fetchPersonalSyncToken } from '../services/googleDrive';
 
 interface BackupModalProps {
   open: boolean;
@@ -30,10 +29,8 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     resetDemoData,
     googleClientId,
     setGoogleClientId,
-    syncKey,
     userToken,
     authMode,
-    connectWithSyncKey,
     driveStatus,
     driveLastSyncedAt,
     driveError,
@@ -48,30 +45,23 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
 
   const [error, setError] = useState<string | null>(null);
   const [clientIdInput, setClientIdInput] = useState(googleClientId);
-  const [showGuide, setShowGuide] = useState(false);
-  const [showMuseSetup, setShowMuseSetup] = useState(false);
-  const [syncKeyInput, setSyncKeyInput] = useState(syncKey);
-  const [setupRefreshToken, setSetupRefreshToken] = useState<string | null>(null);
-  const [setupTokenLoading, setSetupTokenLoading] = useState(false);
-  const [setupTokenError, setSetupTokenError] = useState<string | null>(null);
   const [personalUrl, setPersonalUrl] = useState<string | null>(null);
   const [personalUrlLoading, setPersonalUrlLoading] = useState(false);
   const [personalUrlError, setPersonalUrlError] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<'rt' | 'key' | 'url' | 'personal' | null>(null);
+  const [copiedPersonal, setCopiedPersonal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
     setClientIdInput(googleClientId);
-    setSyncKeyInput(syncKey);
-    setSetupTokenError(null);
+    setPersonalUrlError(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, googleClientId, syncKey]);
+  }, [open, onClose, googleClientId]);
 
   if (!open) return null;
 
@@ -100,39 +90,16 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     connectGoogleDriveRedirect();
   };
 
-  const handleGenerateSyncKey = () => {
-    const bytes = new Uint8Array(18);
-    crypto.getRandomValues(bytes);
-    const generated = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    setSyncKeyInput(generated);
-  };
-
-  const handleCopyText = async (
-    text: string,
-    field: 'rt' | 'key' | 'url' | 'personal',
-    label: string,
-  ) => {
+  const handleCopyPersonalUrl = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedField(field);
-      showToast(`${label} 복사했어요.`);
+      setCopiedPersonal(true);
+      showToast('개인 자동 연동 URL을 복사했어요.');
       window.setTimeout(() => {
-        setCopiedField((prev) => (prev === field ? null : prev));
+        setCopiedPersonal(false);
       }, 1800);
     } catch {
       showToast('클립보드 복사에 실패했습니다. 직접 선택해 복사해 주세요.');
-    }
-  };
-
-  const handleFetchSetupToken = async () => {
-    setSetupTokenLoading(true);
-    setSetupTokenError(null);
-    const res = await fetchServerSetupRefreshToken(syncKey);
-    setSetupTokenLoading(false);
-    if (res.ok && res.refreshToken) {
-      setSetupRefreshToken(res.refreshToken);
-    } else {
-      setSetupTokenError(res.error || '서버 토큰을 불러오지 못했습니다.');
     }
   };
 
@@ -148,16 +115,14 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     }
   };
 
-  const museUrl = syncKeyInput.trim()
-    ? `${window.location.origin}/?key=${encodeURIComponent(syncKeyInput.trim())}`
-    : '';
-
   const statusBadge = () => {
     switch (driveStatus) {
       case 'synced':
         return (
           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-            {authMode === 'sync_key' ? '전용 키 자동 연동' : '자동 백업 켜짐'}{' '}
+            {authMode === 'user_token' || authMode === 'sync_key'
+              ? '전용 URL 자동 연동'
+              : '자동 백업 켜짐'}{' '}
             {driveLastSyncedAt ? `(${driveLastSyncedAt})` : ''}
           </span>
         );
@@ -316,10 +281,10 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
                     />
                     <button
                       type="button"
-                      onClick={() => handleCopyText(personalUrl, 'personal', '개인 자동 연동 URL을')}
+                      onClick={() => void handleCopyPersonalUrl(personalUrl)}
                       className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                     >
-                      {copiedField === 'personal' ? (
+                      {copiedPersonal ? (
                         <Check className="h-3 w-3 text-emerald-500" />
                       ) : (
                         <Copy className="h-3 w-3" />
@@ -332,226 +297,31 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
             </div>
           )}
 
-          <details className="mt-3 border-t border-stone-200 pt-3 text-xs dark:border-zinc-800">
-            <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-300">
-              고급 연결 설정
-            </summary>
-            <div className="mt-3 break-words">
-              <div className="mb-3">
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    Google OAuth Client ID
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowGuide((v) => !v)}
-                    className="text-xs font-medium text-zinc-600 hover:underline dark:text-zinc-400"
-                  >
-                    {showGuide ? '발급 안내 닫기' : 'Client ID 발급 방법'}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={clientIdInput}
-                  onChange={(e) => {
-                    setClientIdInput(e.target.value);
-                    setGoogleClientId(e.target.value);
-                  }}
-                  placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 outline-none placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-400"
-                />
-              </div>
-
-              {showGuide && (
-                <ol className="mb-3 list-decimal space-y-1 rounded-xl border border-zinc-200/70 bg-zinc-50/60 p-3 pl-6 text-xs leading-relaxed text-zinc-700 dark:border-zinc-900/50 dark:bg-zinc-950/30 dark:text-zinc-300">
-                  <li>
-                    Google Cloud Console에서 <strong>Google Drive API</strong> 및 <strong>Google Calendar API</strong> 사용 설정
-                  </li>
-                  <li>OAuth 동의 화면 설정 및 테스트 사용자에 본인 Gmail 추가</li>
-                  <li>사용자 인증 정보 → <strong>OAuth 클라이언트 ID (웹 애플리케이션)</strong> 생성</li>
-                  <li>
-                    승인된 자바스크립트 원본에 <code className="font-mono">{window.location.origin}</code>,
-                    승인된 리디렉션 URI에 <code className="font-mono">{window.location.origin}/api/auth/callback</code> 추가
-                  </li>
-                  <li>
-                    Vercel 환경변수에 <code className="font-mono">VITE_GOOGLE_CLIENT_ID</code>와{' '}
-                    <code className="font-mono">GOOGLE_CLIENT_SECRET</code> 등록 후 재배포
-                  </li>
-                </ol>
-              )}
-
-              {!isConnected && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={driveStatus === 'connecting'}
-                    onClick={handleConnectDriveRedirect}
-                    className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                  >
-                    임시 연결 (현재 창)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={driveStatus === 'connecting'}
-                    onClick={handleConnectDrive}
-                    className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                  >
-                    임시 연결 (팝업)
-                  </button>
-                </div>
-              )}
-              {/* Muse / Multi-device Sync Key Setup */}
-              <div className="mt-3 border-t border-zinc-200/80 pt-3 dark:border-zinc-800">
+          {!isConnected && (
+            <details className="mt-3 border-t border-stone-200 pt-3 text-xs dark:border-zinc-800">
+              <summary className="cursor-pointer font-medium text-zinc-600 dark:text-zinc-400">
+                다른 방식으로 연결 (임시 연결)
+              </summary>
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowMuseSetup((v) => !v)}
-                  className="flex w-full items-center justify-between text-left text-xs font-semibold text-zinc-600 hover:text-zinc-500 dark:text-zinc-400"
+                  disabled={driveStatus === 'connecting'}
+                  onClick={handleConnectDriveRedirect}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                 >
-                  <span className="flex items-center gap-1.5">
-                    <KeyRound className="h-3.5 w-3.5" />
-                    뮤즈 · 다기기 자동 연동 (전용 키 URL)
-                  </span>
-                  <span>{showMuseSetup ? '접기' : '설정 열기'}</span>
+                  임시 연결 (현재 창)
                 </button>
-
-                {showMuseSetup && (
-                  <div className="mt-2.5 space-y-2.5 rounded-xl border border-zinc-200/80 bg-white p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/80">
-                    <p className="leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      뮤즈처럼 쿠키가 초기화되는 웹뷰에서도 <code className="font-mono">?key=비밀키</code>{' '}
-                      주소로 들어가면 매번 자동으로 구글 연동이 유지됩니다.
-                    </p>
-
-                    {/* Step 1: Fetch GOOGLE_REFRESH_TOKEN */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">
-                          1. GOOGLE_REFRESH_TOKEN 발급
-                        </span>
-                        <button
-                          type="button"
-                          disabled={setupTokenLoading}
-                          onClick={handleFetchSetupToken}
-                          className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-                        >
-                          {setupTokenLoading ? '불러오는 중...' : '토큰 불러오기'}
-                        </button>
-                      </div>
-                      {setupTokenError && (
-                        <p className="text-[10px] text-rose-600 dark:text-rose-400">{setupTokenError}</p>
-                      )}
-                      {setupRefreshToken && (
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="password"
-                            readOnly
-                            value={setupRefreshToken}
-                            className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-[10px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopyText(setupRefreshToken, 'rt', 'GOOGLE_REFRESH_TOKEN을')
-                            }
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                          >
-                            {copiedField === 'rt' ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            복사
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Step 2: APP_SYNC_KEY + connect */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">
-                          2. 전용 비밀키 (APP_SYNC_KEY)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleGenerateSyncKey}
-                          className="text-[10px] font-semibold text-zinc-600 hover:underline dark:text-zinc-400"
-                        >
-                          랜덤 키 생성
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={syncKeyInput}
-                          onChange={(e) => setSyncKeyInput(e.target.value)}
-                          placeholder="직접 입력하거나 랜덤 키 생성"
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-xs text-zinc-900 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-                        />
-                        {syncKeyInput.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(syncKeyInput.trim(), 'key', 'APP_SYNC_KEY를')}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                          >
-                            {copiedField === 'key' ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            복사
-                          </button>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!syncKeyInput.trim() || driveStatus === 'connecting'}
-                        onClick={() => void connectWithSyncKey(syncKeyInput)}
-                        className="w-full rounded-lg bg-zinc-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-500 disabled:opacity-40"
-                      >
-                        이 기기에 전용 키로 연결
-                      </button>
-                    </div>
-
-                    {/* Step 3: Muse URL */}
-                    {museUrl && (
-                      <div className="space-y-1">
-                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">
-                          3. 뮤즈 접속용 URL
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            readOnly
-                            value={museUrl}
-                            className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-[10px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(museUrl, 'url', '뮤즈 접속 URL을')}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                          >
-                            {copiedField === 'url' ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            복사
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <p className="text-[10px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      Vercel 프로젝트 설정 → Environment Variables에{' '}
-                      <code className="font-mono">GOOGLE_REFRESH_TOKEN</code>과{' '}
-                      <code className="font-mono">APP_SYNC_KEY</code>를 추가하고 재배포한 뒤, 위 뮤즈
-                      URL을 등록해 주세요.
-                    </p>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={driveStatus === 'connecting'}
+                  onClick={handleConnectDrive}
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                >
+                  임시 연결 (팝업)
+                </button>
               </div>
-            </div>
-          </details>
+            </details>
+          )}
         </section>
 
         {/* Section 2: Local JSON Backup */}
