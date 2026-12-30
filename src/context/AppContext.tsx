@@ -7,9 +7,12 @@ import {
 } from '../services/googleCalendar';
 import {
   DriveAuthExpiredError,
+  QuickUrlAction,
   consumeDriveRedirectTokenFromHash,
+  consumeQuickActionFromUrl,
   consumeServerAuthQueryParams,
   consumeSyncKeyFromUrl,
+  consumeUserTokenFromUrl,
   downloadBackupFromDrive,
   fetchServerGoogleToken,
   findBackupFile,
@@ -38,10 +41,12 @@ import {
   loadAppData,
   loadGoogleClientId,
   loadSyncKey,
+  loadUserToken,
   parseImportedData,
   saveAppData,
   saveGoogleClientId,
   saveSyncKey,
+  saveUserToken,
 } from '../utils/storage';
 
 interface AddTodoInput {
@@ -104,7 +109,8 @@ interface AppContextValue {
   googleClientId: string;
   setGoogleClientId: (clientId: string) => void;
   syncKey: string;
-  authMode: 'sync_key' | 'cookie' | 'client' | null;
+  userToken: string;
+  authMode: 'sync_key' | 'user_token' | 'cookie' | 'client' | null;
   connectWithSyncKey: (key: string) => Promise<boolean>;
   driveStatus: DriveSyncStatus;
   driveLastSyncedAt: string | null;
@@ -146,14 +152,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [googleClientId, setGoogleClientIdState] = useState<string>(() => loadGoogleClientId());
   const [syncKey, setSyncKeyState] = useState<string>(() => loadSyncKey());
-  const [authMode, setAuthMode] = useState<'sync_key' | 'cookie' | 'client' | null>(null);
+  const [userToken, setUserTokenState] = useState<string>(() => loadUserToken());
+  const [authMode, setAuthMode] = useState<'sync_key' | 'user_token' | 'cookie' | 'client' | null>(
+    null,
+  );
   const [driveStatus, setDriveStatus] = useState<DriveSyncStatus>('disconnected');
   const [driveLastSyncedAt, setDriveLastSyncedAt] = useState<string | null>(null);
   const [driveError, setDriveError] = useState<string | null>(null);
 
   const syncKeyRef = useRef<string>(syncKey);
   syncKeyRef.current = syncKey;
-  const authModeRef = useRef<'sync_key' | 'cookie' | 'client' | null>(authMode);
+  const userTokenRef = useRef<string>(userToken);
+  userTokenRef.current = userToken;
+  const authModeRef = useRef<'sync_key' | 'user_token' | 'cookie' | 'client' | null>(authMode);
   authModeRef.current = authMode;
   const driveTokenRef = useRef<string | null>(null);
   const driveFileIdRef = useRef<string | null>(null);
@@ -213,7 +224,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const refreshDelayMs = Math.max(60_000, (expiresInSeconds - 180) * 1000);
     tokenRefreshTimerRef.current = window.setTimeout(async () => {
       if (!usingServerAuthRef.current) return;
-      const res = await fetchServerGoogleToken(syncKeyRef.current);
+      const res = await fetchServerGoogleToken(syncKeyRef.current, userTokenRef.current);
       if (res.connected && res.accessToken) {
         driveTokenRef.current = res.accessToken;
         scheduleSilentServerRefresh(res.expiresIn);
@@ -234,7 +245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (err: unknown): Promise<boolean> => {
       if (err instanceof DriveAuthExpiredError) {
         if (usingServerAuthRef.current) {
-          const refreshed = await fetchServerGoogleToken(syncKeyRef.current);
+          const refreshed = await fetchServerGoogleToken(syncKeyRef.current, userTokenRef.current);
           if (refreshed.connected && refreshed.accessToken) {
             driveTokenRef.current = refreshed.accessToken;
             scheduleSilentServerRefresh(refreshed.expiresIn);
@@ -622,8 +633,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [handleDriveFailure, refreshGoogleCalendar]);
 
-  // Restore session on mount: URL/saved sync key, server cookie refresh token (permanent), OR hash token (redirect fallback)
+  // Restore session on mount: URL/saved user token (?ut=), sync key (?key=), server cookie refresh token, OR hash token
   useEffect(() => {
+    const urlUserToken = consumeUserTokenFromUrl();
+    if (urlUserToken) {
+      saveUserToken(urlUserToken);
+      userTokenRef.current = urlUserToken;
+      setUserTokenState(urlUserToken);
+    }
+
     const urlSyncKey = consumeSyncKeyFromUrl();
     if (urlSyncKey) {
       saveSyncKey(urlSyncKey);
@@ -631,10 +649,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSyncKeyState(urlSyncKey);
     }
 
+    const quickAction: QuickUrlAction | null = consumeQuickActionFromUrl();
+    const runQuickAction = () => {
+      if (!quickAction) return;
+      if (quickAction.type === 'add_todo') {
+        const item: TodoItem = {
+          id: makeId('todo'),
+          title: quickAction.title,
+          memo: quickAction.memo,
+          quadrant: quickAction.quadrant ?? 'unassigned',
+          dueDate: quickAction.dueDate,
+          dueTime: quickAction.dueTime,
+          completed: false,
+          createdAt: new Date().toISOString(),
+        };
+        setData((prev) => ({
+          ...prev,
+          updatedAt: Date.now(),
+          todos: [item, ...prev.todos],
+        }));
+        if (item.dueDate) {
+          void syncTodoToGoogle(item);
+        }
+        showToast(`할일을 추가했어요: ${item.title}`);
+      } else if (quickAction.type === 'add_note') {
+        const nowIso = new Date().toISOString();
+        const noteItem: NoteItem = {
+          id: makeId('note'),
+          title: quickAction.title ?? '',
+          content: quickAction.content,
+          color: 'default',
+          pinned: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        setData((prev) => ({
+          ...prev,
+          updatedAt: Date.now(),
+          notes: [noteItem, ...prev.notes],
+        }));
+        showToast('메모를 바로 저장했어요.');
+      }
+    };
+
     const serverQuery = consumeServerAuthQueryParams();
     if (serverQuery?.error) {
       setDriveStatus('error');
       setDriveError(serverQuery.error);
+      runQuickAction();
       return;
     }
 
@@ -643,20 +705,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (redirectResult.accessToken) {
         setDriveError(null);
         setAuthMode('client');
-        completeDriveConnection(redirectResult.accessToken).catch((err) => {
-          driveTokenRef.current = null;
-          void handleDriveFailure(err);
-        });
+        completeDriveConnection(redirectResult.accessToken)
+          .then(() => runQuickAction())
+          .catch((err) => {
+            driveTokenRef.current = null;
+            void handleDriveFailure(err);
+            runQuickAction();
+          });
       } else if (redirectResult.error) {
         setDriveStatus('error');
         setDriveError(redirectResult.error);
+        runQuickAction();
       }
       return;
     }
 
     let cancelled = false;
     void (async () => {
-      const serverRes = await fetchServerGoogleToken(syncKeyRef.current);
+      const serverRes = await fetchServerGoogleToken(syncKeyRef.current, userTokenRef.current);
       if (cancelled) return;
       if (serverRes.connected && serverRes.accessToken) {
         usingServerAuthRef.current = true;
@@ -664,11 +730,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         scheduleSilentServerRefresh(serverRes.expiresIn);
         try {
           await completeDriveConnection(serverRes.accessToken, {
-            silent: !serverQuery?.justConnected && !urlSyncKey,
+            silent: !serverQuery?.justConnected && !urlSyncKey && !urlUserToken,
           });
         } catch (err) {
           if (!cancelled) void handleDriveFailure(err);
+        } finally {
+          if (!cancelled) runQuickAction();
         }
+      } else if (serverRes.invalidUserToken) {
+        saveUserToken('');
+        userTokenRef.current = '';
+        setUserTokenState('');
+        setDriveStatus('error');
+        setDriveError('개인 연동 링크가 유효하지 않습니다. 다시 Google 로그인 후 링크를 새로 발급해 주세요.');
+        runQuickAction();
       } else if (serverRes.invalidSyncKey) {
         setDriveStatus('error');
         setDriveError(
@@ -676,6 +751,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? 'Vercel 환경변수에 GOOGLE_REFRESH_TOKEN과 APP_SYNC_KEY를 먼저 등록하고 재배포해 주세요.'
             : '전용 연동 키(?key=...)가 서버의 APP_SYNC_KEY와 일치하지 않습니다.',
         );
+        runQuickAction();
       } else if (serverRes.expired) {
         setDriveStatus('expired');
         setDriveError(
@@ -683,6 +759,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? '서버 고정 GOOGLE_REFRESH_TOKEN이 만료되었습니다. 새 토큰을 발급해 Vercel 환경변수를 갱신해 주세요.'
             : 'Google 세션이 만료되었습니다. 다시 연결해 주세요.',
         );
+        runQuickAction();
+      } else {
+        runQuickAction();
       }
     })();
 
@@ -692,7 +771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(tokenRefreshTimerRef.current);
       }
     };
-  }, [completeDriveConnection, handleDriveFailure, scheduleSilentServerRefresh]);
+  }, [completeDriveConnection, handleDriveFailure, scheduleSilentServerRefresh, showToast, syncTodoToGoogle]);
 
   const connectWithSyncKey = useCallback(
     async (rawKey: string): Promise<boolean> => {
@@ -787,6 +866,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveSyncKey('');
     syncKeyRef.current = '';
     setSyncKeyState('');
+    saveUserToken('');
+    userTokenRef.current = '';
+    setUserTokenState('');
     setAuthMode(null);
     driveTokenRef.current = null;
     driveFileIdRef.current = null;
@@ -1303,6 +1385,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         googleClientId,
         setGoogleClientId,
         syncKey,
+        userToken,
         authMode,
         connectWithSyncKey,
         driveStatus,

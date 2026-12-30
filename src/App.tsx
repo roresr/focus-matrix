@@ -5,6 +5,7 @@ import { CalendarView } from './components/CalendarView';
 import { HabitModal } from './components/HabitModal';
 import { HabitsView } from './components/HabitsView';
 import { Layout } from './components/Layout';
+import { LegalPage } from './components/LegalPage';
 import { MatrixView } from './components/MatrixView';
 import { NotesView } from './components/NotesView';
 import { SplashScreen } from './components/SplashScreen';
@@ -26,8 +27,34 @@ function isValidView(v: unknown): v is ViewType {
   return typeof v === 'string' && VALID_VIEWS.includes(v as ViewType);
 }
 
+function getInitialViewFromUrl(): ViewType {
+  if (typeof window === 'undefined') return 'today';
+  const params = new URLSearchParams(window.location.search);
+  const v = params.get('view');
+  if (isValidView(v)) {
+    params.delete('view');
+    const nextQuery = params.toString();
+    const nextUrl =
+      window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+    window.history.replaceState(null, '', nextUrl);
+    return v;
+  }
+  return 'today';
+}
+
+function getLegalRouteFromPathname(): 'privacy' | 'terms' | null {
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/privacy') return 'privacy';
+  if (path === '/terms') return 'terms';
+  return null;
+}
+
 function AppShell() {
-  const [activeView, setActiveView] = useState<ViewType>('today');
+  const [legalRoute, setLegalRoute] = useState<'privacy' | 'terms' | null>(() =>
+    getLegalRouteFromPathname(),
+  );
+  const [activeView, setActiveView] = useState<ViewType>(() => getInitialViewFromUrl());
   const [pendingNoteId, setPendingNoteId] = useState<string | null>(null);
 
   const [todoModalState, setTodoModalState] = useState<{
@@ -94,6 +121,10 @@ function AppShell() {
   // Handle hardware/browser Back button without accidentally exiting the app
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
+      const nextLegal = getLegalRouteFromPathname();
+      setLegalRoute(nextLegal);
+      if (nextLegal) return;
+
       if (ignoringPopRef.current) {
         ignoringPopRef.current = false;
         return;
@@ -207,6 +238,18 @@ function AppShell() {
     setBackupOpen(false);
     popOverlayHistoryIfTop('backup');
   }, [popOverlayHistoryIfTop]);
+
+  if (legalRoute) {
+    return (
+      <LegalPage
+        type={legalRoute}
+        onBack={() => {
+          window.history.pushState({ fm: true, view: activeView, overlay: null }, '', '/');
+          setLegalRoute(null);
+        }}
+      />
+    );
+  }
 
   return (
     <>

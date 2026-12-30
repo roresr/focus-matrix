@@ -202,8 +202,124 @@ export interface ServerTokenResult {
   missingEnv?: boolean;
   serverUnavailable?: boolean;
   invalidSyncKey?: boolean;
+  invalidUserToken?: boolean;
   serverSyncConfigured?: boolean;
-  mode?: 'sync_key' | 'cookie';
+  mode?: 'sync_key' | 'user_token' | 'cookie';
+}
+
+export function consumeUserTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const queryToken = searchParams.get('ut')?.trim();
+  if (queryToken) {
+    searchParams.delete('ut');
+    const nextQuery = searchParams.toString();
+    const nextUrl =
+      window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+    window.history.replaceState(null, '', nextUrl);
+    return queryToken;
+  }
+
+  const hash = window.location.hash;
+  if (hash && hash.length > 1) {
+    const hashParams = new URLSearchParams(hash.slice(1));
+    if (hashParams.get('state') !== OAUTH_REDIRECT_STATE) {
+      const hashToken = hashParams.get('ut')?.trim();
+      if (hashToken) {
+        hashParams.delete('ut');
+        const nextHash = hashParams.toString();
+        const nextUrl =
+          window.location.pathname + window.location.search + (nextHash ? `#${nextHash}` : '');
+        window.history.replaceState(null, '', nextUrl);
+        return hashToken;
+      }
+    }
+  }
+
+  return null;
+}
+
+export type QuickUrlAction =
+  | {
+      type: 'add_todo';
+      title: string;
+      memo?: string;
+      dueDate?: string;
+      dueTime?: string;
+      quadrant?: 'q1' | 'q2' | 'q3' | 'q4' | 'unassigned';
+    }
+  | {
+      type: 'add_note';
+      title?: string;
+      content: string;
+    };
+
+export function consumeQuickActionFromUrl(): QuickUrlAction | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+
+  const addTodoText = params.get('add_todo')?.trim();
+  const addNoteText = params.get('add_note')?.trim();
+  const shareTitle = params.get('share_title')?.trim() || '';
+  const shareText = params.get('share_text')?.trim() || '';
+  const shareUrl = params.get('share_url')?.trim() || '';
+
+  if (!addTodoText && !addNoteText && !shareTitle && !shareText && !shareUrl) {
+    return null;
+  }
+
+  let action: QuickUrlAction | null = null;
+
+  if (addTodoText) {
+    const qRaw = params.get('quadrant')?.trim();
+    const quadrant =
+      qRaw === 'q1' || qRaw === 'q2' || qRaw === 'q3' || qRaw === 'q4' || qRaw === 'unassigned'
+        ? qRaw
+        : undefined;
+    action = {
+      type: 'add_todo',
+      title: addTodoText,
+      memo: params.get('memo')?.trim() || undefined,
+      dueDate: params.get('due')?.trim() || undefined,
+      dueTime: params.get('time')?.trim() || undefined,
+      quadrant,
+    };
+  } else if (addNoteText) {
+    action = {
+      type: 'add_note',
+      title: params.get('title')?.trim() || '',
+      content: addNoteText,
+    };
+  } else {
+    const combined = [shareText, shareUrl].filter(Boolean).join('\n');
+    action = {
+      type: 'add_note',
+      title: shareTitle,
+      content: combined || shareTitle,
+    };
+  }
+
+  for (const key of [
+    'add_todo',
+    'add_note',
+    'title',
+    'memo',
+    'due',
+    'time',
+    'quadrant',
+    'share_title',
+    'share_text',
+    'share_url',
+  ]) {
+    params.delete(key);
+  }
+  const nextQuery = params.toString();
+  const nextUrl =
+    window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+  window.history.replaceState(null, '', nextUrl);
+
+  return action;
 }
 
 export function consumeSyncKeyFromUrl(): string | null {
@@ -243,9 +359,16 @@ export function startServerGoogleLogin(): void {
   window.location.assign('/api/auth/login');
 }
 
-export async function fetchServerGoogleToken(syncKey?: string): Promise<ServerTokenResult> {
+export async function fetchServerGoogleToken(
+  syncKey?: string,
+  userToken?: string,
+): Promise<ServerTokenResult> {
   try {
     const headers: Record<string, string> = {};
+    const trimmedUt = userToken?.trim();
+    if (trimmedUt) {
+      headers['x-user-token'] = trimmedUt;
+    }
     const trimmedKey = syncKey?.trim();
     if (trimmedKey) {
       headers['x-sync-key'] = trimmedKey;
@@ -268,8 +391,9 @@ export async function fetchServerGoogleToken(syncKey?: string): Promise<ServerTo
       expired?: boolean;
       missingEnv?: boolean;
       invalidSyncKey?: boolean;
+      invalidUserToken?: boolean;
       serverSyncConfigured?: boolean;
-      mode?: 'sync_key' | 'cookie';
+      mode?: 'sync_key' | 'user_token' | 'cookie';
     };
     return {
       connected: Boolean(json.connected && json.access_token),
@@ -278,11 +402,45 @@ export async function fetchServerGoogleToken(syncKey?: string): Promise<ServerTo
       expired: json.expired,
       missingEnv: json.missingEnv,
       invalidSyncKey: json.invalidSyncKey,
+      invalidUserToken: json.invalidUserToken,
       serverSyncConfigured: json.serverSyncConfigured,
       mode: json.mode,
     };
   } catch {
     return { connected: false, serverUnavailable: true };
+  }
+}
+
+export async function fetchPersonalSyncToken(userToken?: string): Promise<{
+  ok: boolean;
+  userToken?: string;
+  error?: string;
+}> {
+  try {
+    const headers: Record<string, string> = {};
+    if (userToken?.trim()) {
+      headers['x-user-token'] = userToken.trim();
+    }
+    const res = await fetch('/api/auth/personal-link', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: '배포된 웹 환경에서만 개인 연동 URL을 발급할 수 있습니다.' };
+    }
+    const json = (await res.json()) as { ok?: boolean; userToken?: string; error?: string };
+    if (!res.ok || !json.ok || !json.userToken) {
+      if (json.error === 'not_authenticated') {
+        return { ok: false, error: '먼저 Google 계정으로 로그인한 뒤 다시 눌러주세요.' };
+      }
+      return { ok: false, error: json.error || '개인 연동 URL을 발급하지 못했습니다.' };
+    }
+    return { ok: true, userToken: json.userToken };
+  } catch {
+    return { ok: false, error: '네트워크 오류로 개인 연동 URL을 발급하지 못했습니다.' };
   }
 }
 

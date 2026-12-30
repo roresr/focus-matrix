@@ -25,6 +25,11 @@ export default async function handler(req, res) {
   const cookies = parseCookies(req);
   const { syncKey: expectedSyncKey, refreshToken: serverRefreshToken } = getServerSyncConfig();
 
+  const headerUserTokenRaw = req.headers['x-user-token'];
+  const headerUserToken = Array.isArray(headerUserTokenRaw)
+    ? headerUserTokenRaw[0]
+    : (headerUserTokenRaw || '').trim();
+
   const headerKeyRaw = req.headers['x-sync-key'];
   const headerKey = Array.isArray(headerKeyRaw) ? headerKeyRaw[0] : (headerKeyRaw || '').trim();
   const cookieKey = (cookies[SYNC_KEY_COOKIE] || '').trim();
@@ -33,7 +38,29 @@ export default async function handler(req, res) {
   let refreshToken = null;
   let authMode = 'cookie';
 
-  if (providedKey) {
+  if (headerUserToken) {
+    const decryptedUserToken = decryptToken(headerUserToken, clientSecret);
+    if (decryptedUserToken) {
+      refreshToken = decryptedUserToken;
+      authMode = 'user_token';
+      if (cookies[REFRESH_COOKIE] !== headerUserToken) {
+        res.setHeader(
+          'Set-Cookie',
+          serializeCookie(REFRESH_COOKIE, headerUserToken, {
+            maxAge: 60 * 60 * 24 * 365, // 1 year
+            httpOnly: true,
+            sameSite: 'Lax',
+            secure,
+          }),
+        );
+      }
+    } else {
+      res.status(200).json({ connected: false, invalidUserToken: true });
+      return;
+    }
+  }
+
+  if (!refreshToken && providedKey) {
     if (expectedSyncKey && serverRefreshToken && isValidSyncKey(providedKey, expectedSyncKey)) {
       refreshToken = serverRefreshToken;
       authMode = 'sync_key';

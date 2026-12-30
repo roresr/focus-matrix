@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   KeyRound,
+  Link2,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -13,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { fetchServerSetupRefreshToken } from '../services/googleDrive';
+import { fetchPersonalSyncToken, fetchServerSetupRefreshToken } from '../services/googleDrive';
 
 interface BackupModalProps {
   open: boolean;
@@ -30,6 +31,7 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     googleClientId,
     setGoogleClientId,
     syncKey,
+    userToken,
     authMode,
     connectWithSyncKey,
     driveStatus,
@@ -52,7 +54,10 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
   const [setupRefreshToken, setSetupRefreshToken] = useState<string | null>(null);
   const [setupTokenLoading, setSetupTokenLoading] = useState(false);
   const [setupTokenError, setSetupTokenError] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<'rt' | 'key' | 'url' | null>(null);
+  const [personalUrl, setPersonalUrl] = useState<string | null>(null);
+  const [personalUrlLoading, setPersonalUrlLoading] = useState(false);
+  const [personalUrlError, setPersonalUrlError] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<'rt' | 'key' | 'url' | 'personal' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -102,7 +107,11 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
     setSyncKeyInput(generated);
   };
 
-  const handleCopyText = async (text: string, field: 'rt' | 'key' | 'url', label: string) => {
+  const handleCopyText = async (
+    text: string,
+    field: 'rt' | 'key' | 'url' | 'personal',
+    label: string,
+  ) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
@@ -124,6 +133,18 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
       setSetupRefreshToken(res.refreshToken);
     } else {
       setSetupTokenError(res.error || '서버 토큰을 불러오지 못했습니다.');
+    }
+  };
+
+  const handleFetchPersonalLink = async () => {
+    setPersonalUrlLoading(true);
+    setPersonalUrlError(null);
+    const res = await fetchPersonalSyncToken(userToken);
+    setPersonalUrlLoading(false);
+    if (res.ok && res.userToken) {
+      setPersonalUrl(`${window.location.origin}/?ut=${encodeURIComponent(res.userToken)}`);
+    } else {
+      setPersonalUrlError(res.error || '개인 자동 연동 URL을 발급하지 못했습니다.');
     }
   };
 
@@ -258,6 +279,56 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
                 <CloudOff className="h-3.5 w-3.5" />
                 Google Drive 연결 해제
               </button>
+
+              {/* Universal Personal Link for Muse / Voice Assistants / Shortcuts */}
+              <div className="mt-2.5 rounded-xl border border-zinc-200/80 bg-white/90 p-3 dark:border-zinc-800 dark:bg-zinc-900/70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                    <Link2 className="h-3.5 w-3.5 text-indigo-500" />
+                    뮤즈 · 음성비서 자동 연동 URL
+                  </span>
+                  <button
+                    type="button"
+                    disabled={personalUrlLoading}
+                    onClick={handleFetchPersonalLink}
+                    className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                  >
+                    {personalUrlLoading ? '발급 중...' : '내 URL 발급'}
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  뮤즈나 단축어처럼 쿠키가 초기화되는 환경에서 내 구글 계정으로 자동 로그인되는 전용 링크입니다.
+                  뒤에 <code className="font-mono">&amp;add_todo=할일</code> 또는{' '}
+                  <code className="font-mono">&amp;add_note=메모</code>를 붙이면 바로 저장됩니다.
+                </p>
+                {personalUrlError && (
+                  <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+                    {personalUrlError}
+                  </p>
+                )}
+                {personalUrl && (
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <input
+                      type="password"
+                      readOnly
+                      value={personalUrl}
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-[10px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(personalUrl, 'personal', '개인 자동 연동 URL을')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                    >
+                      {copiedField === 'personal' ? (
+                        <Check className="h-3 w-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      복사
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -553,6 +624,17 @@ export function BackupModal({ open, onClose }: BackupModalProps) {
             </button>
           </div>
         </section>
+
+        {/* Legal Links */}
+        <footer className="mt-5 flex items-center justify-center gap-3 border-t border-zinc-200/70 pt-3.5 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <a href="/privacy" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">
+            개인정보처리방침
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" className="hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">
+            서비스 이용약관
+          </a>
+        </footer>
       </div>
     </div>
   );
