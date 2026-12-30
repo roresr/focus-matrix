@@ -35,7 +35,6 @@ import {
   isHabitScheduledOn,
 } from '../utils/date';
 import { QuadrantChips } from './QuadrantChips';
-import { VoiceInputButton } from './VoiceInputButton';
 
 interface TodayViewProps {
   onEditTodo: (todo: TodoItem) => void;
@@ -487,10 +486,6 @@ export function TodayView({ onEditTodo, onOpenNewHabit, onOpenNotes }: TodayView
                 placeholder="오늘 집중할 일 빠르게 추가..."
                 className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-sm text-zinc-900 outline-none placeholder:text-zinc-500 dark:placeholder:text-zinc-400 dark:text-zinc-100"
               />
-              <VoiceInputButton
-                label="음성으로 할 일 입력"
-                onResult={(text) => setQuickTitle((prev) => (prev ? `${prev} ${text}` : text))}
-              />
               <button
                 type="submit"
                 className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#111214] px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-95 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-[#111214] dark:hover:bg-zinc-200"
@@ -646,10 +641,6 @@ export function TodayView({ onEditTodo, onOpenNewHabit, onOpenNotes }: TodayView
             onChange={(e) => setQuickNoteText(e.target.value)}
             placeholder="빠른 메모 남기기..."
             className="min-w-0 flex-1 rounded-xl border border-stone-200/90 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:border-[#111214] dark:border-zinc-800 dark:bg-[#141519] dark:text-zinc-100 dark:focus:border-zinc-400"
-          />
-          <VoiceInputButton
-            label="음성으로 메모 입력"
-            onResult={(text) => setQuickNoteText((prev) => (prev ? `${prev} ${text}` : text))}
           />
           <button
             type="submit"

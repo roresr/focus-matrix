@@ -115,17 +115,7 @@ export function LegalPage({ type, onBack }: LegalPageProps) {
 
               <section className="space-y-2">
                 <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-                  4. 음성 입력 기능
-                </h2>
-                <p>
-                  앱 내 음성 입력 버튼은 브라우저/운영체제에 내장된 음성 인식 기능(Web Speech API)을 사용하며,
-                  음성 파일은 본 앱 서버로 전송되거나 저장되지 않습니다.
-                </p>
-              </section>
-
-              <section className="space-y-2">
-                <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-                  5. 개인정보 보호책임자 및 문의
+                  4. 개인정보 보호책임자 및 문의
                 </h2>
                 <p>
                   개인정보 관련 문의, 데이터 삭제 요청 및 서비스 문의는 아래 이메일로 연락해 주세요.

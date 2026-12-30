@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { NOTE_COLORS, NoteColor, NoteItem } from '../types';
-import { VoiceInputButton } from './VoiceInputButton';
 
 function formatNoteDate(iso: string): string {
   const date = new Date(iso);
@@ -291,19 +290,13 @@ export function NotesView({ initialNoteId, onConsumeInitialNote }: NotesViewProp
               aria-label="빠른 메모"
               className="mb-2 w-full p-1 text-sm outline-none"
             />
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between">
               <button type="button" onClick={handleCreateNew} className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-zinc-800">
                 <Plus className="size-4" />펼쳐 쓰기
               </button>
-              <div className="flex items-center gap-1.5">
-                <VoiceInputButton
-                  label="음성으로 메모 입력"
-                  onResult={(text) => setQuickText((prev) => (prev ? `${prev} ${text}` : text))}
-                />
-                <button type="submit" disabled={!quickText.trim()} className="rounded-xl bg-[#111214] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-[#111214]">
-                  저장
-                </button>
-              </div>
+              <button type="submit" disabled={!quickText.trim()} className="rounded-xl bg-[#111214] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-[#111214]">
+                저장
+              </button>
             </div>
           </form>
 
